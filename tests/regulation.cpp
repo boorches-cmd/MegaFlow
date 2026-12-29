@@ -17,13 +17,13 @@ void click(int p){
 }
 void settingsMenu(){
   click(38);
-  for(int i=0;i<5;i++)click(41);
+  click(41);
   click(42);assert(page==REG);
   click(42);click(40);click(42);assert(priorityWater==1);
   click(41);click(42);click(40);click(42);assert(airBand==2);
   click(41);click(42);click(40);click(42);assert(waterBand==3);
   click(41);click(42);click(41);click(42);assert(intervalSec==4);
-  click(38);click(41);click(42);assert(page==SERVICE);
+  click(38);for(int i=0;i<3;i++)click(40);click(42);assert(page==SERVICE);
   click(42);assert(mode==DEMO&&page==HOME);
 }
 void temperatureCurve(){

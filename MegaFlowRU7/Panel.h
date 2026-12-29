@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+extern int nightMode;
 // 9488 = ILI9488 SPI, 7796 = ST7796S SPI, 0 = только USB
 #ifndef PANEL
 #define PANEL 9488
@@ -11,6 +12,7 @@ void send(byte x){SPDR=x;while(!(SPSR&_BV(SPIF))){}}
 void cmd(byte c){digitalWrite(DC,LOW);send(c);digitalWrite(DC,HIGH);}
 void word16(uint16_t x){send(x>>8);send(x);}
 void pixel(uint16_t c){
+  if(nightMode)c=(c&0xf7de)>>1;
 #if PANEL==9488
   send((c>>8)&248);send((c>>3)&252);send(c<<3);
 #else
@@ -64,23 +66,28 @@ byte glyph(const char*& s){
   if(c==0xc2 && *s && byte(*s++)==0xb0)return 46;
   return c>='0'&&c<='9'?c-'0':c=='.'?42:c=='-'?43:c=='%'?44:c=='/'?45:47;
 }
-static char old[8][25];
-static uint16_t colors[8];
-void forget(){memset(colors,0,sizeof colors);}
+static byte old[8][24],desired[8][24];
+static uint16_t desiredColor[8];
+static byte rows=0,nextCell=0;
+void forget(){memset(old,255,sizeof old);rows=0;nextCell=0;}
 void update(byte row,const char* s,uint16_t color){
-
-  digitalWrite(CS,LOW);
-  for(byte i=0;i<24;i++){
-    byte k=glyph(s);
-    if(old[row][i]==k && colors[row]==color)continue;
-    old[row][i]=k;
-    area(24+i*18,9+row*40,18,21);
+  if(!(rows&(1<<row))||desiredColor[row]!=color)memset(old[row],255,sizeof old[row]);
+  desiredColor[row]=color;rows|=1<<row;
+  for(byte i=0;i<24;i++)desired[row][i]=glyph(s);
+}
+void flush(){
+  for(byte n=0;n<192;n++){
+    byte row=nextCell/24,i=nextCell%24;
+    if(++nextCell==192)nextCell=0;
+    if(!(rows&(1<<row))||old[row][i]==desired[row][i])continue;
+    byte k=desired[row][i];old[row][i]=k;
+    digitalWrite(CS,LOW);area(24+i*18,9+row*40,18,21);
     for(byte y=0;y<21;y++)for(byte x=0;x<6;x++){
-      uint16_t v=x<5 && (pgm_read_byte(&font[k][x])&(1<<(y/3)))?color:0;
+      uint16_t v=x<5 && (pgm_read_byte(&font[k][x])&(1<<(y/3)))?desiredColor[row]:0;
       pixel(v);pixel(v);pixel(v);
     }
+    digitalWrite(CS,HIGH);return;
   }
-  colors[row]=color;digitalWrite(CS,HIGH);
 }
 }
 #else

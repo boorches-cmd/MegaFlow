@@ -58,8 +58,8 @@ void service(uint32_t now){
   if(elapsed>288){begin(now-30000UL);elapsed=1;}
   last+=elapsed*30000UL;
   while(--elapsed)add({missing,missing,missing});
-  byte a=mode==DEMO?encode(testA):enabled[0]&&validA(now)?encode(air10/10):missing;
-  byte k=mode==DEMO?encode(testK):enabled[1]&&validK(now)?encode(coolant4/4):missing;
+  byte a=mode==DEMO?encode(testA):enabled[0]&&validA(now)?encode(airValue()/10):missing;
+  byte k=mode==DEMO?encode(testK):enabled[1]&&validK(now)?encode(waterValue()/4):missing;
   add({a,k,byte(stage)});
 }
 byte get(byte span,int age,byte channel){

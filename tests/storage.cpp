@@ -26,6 +26,16 @@ void migration(){
   assert(!memcmp(EEPROM.bytes+sizeof first,&second,sizeof second));
   setup();
   assert(mode==DEMO&&!running()&&priorityWater==1&&airBand==3&&waterBand==4&&intervalSec==9);
+  EEPROM=MockEEPROM{};
+  PreviousRecord old={committed,2,11,{22,60,80,1,10,90,10,90,7,AUTO_VIEW,20,10,1,3,4,9},0};
+  old.crc=checksum(old);memcpy(EEPROM.bytes+40,&old,sizeof old);
+  setup();
+  assert(mode==AUTO_VIEW&&!running()&&priorityWater==1&&airBand==3&&intervalSec==9);
+  assert(!airTrim&&!waterTrim&&!nightMode&&animations&&buzzer::keySound);
+  airTrim=-4;waterTrim=3;nightMode=1;animations=0;buzzer::keySound=0;buzzer::buzzerType=2;
+  service(1);service(30001);finishWrite(30001);setup();
+  assert(airTrim==-4&&waterTrim==3&&nightMode&&!animations&&!buzzer::keySound&&buzzer::buzzerType==2);
+
 }
 int main(){
   setup();

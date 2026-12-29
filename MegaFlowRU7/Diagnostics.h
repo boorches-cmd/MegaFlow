@@ -45,8 +45,8 @@ bool airBad=false,waterBad=false;
 void enqueue(byte code,byte detail=0){
   if(size==sizeof(queue)/sizeof(queue[0])){journalError=true;return;}
   uint32_t now=millis();
-  int16_t a=mode==DEMO?testA*10:enabled[0]&&validA(now)?air10:INT16_MIN;
-  int16_t k=mode==DEMO?testK*4:enabled[1]&&validK(now)?coolant4:INT16_MIN;
+  int16_t a=mode==DEMO?testA*10:enabled[0]&&validA(now)?airValue():INT16_MIN;
+  int16_t k=mode==DEMO?testK*4:enabled[1]&&validK(now)?waterValue():INT16_MIN;
   queue[(next+size)%6]={0,0,totalSeconds,bootSeconds,a,k,code,detail,mode,byte(stage)};
   ++size;
 }

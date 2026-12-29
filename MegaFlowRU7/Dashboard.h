@@ -130,43 +130,49 @@ byte rankNow(){
   return stage;
 }
 void temperature(char* s,int v,int mul){
-  if(v<0)strcpy(s,"--");
-  else snprintf(s,24,"+%d.%d°С",v/mul,(v%mul)*10/mul);
+  if(v==INT16_MIN)copyText(s,UI("--"));
+  else format(s,24,UI("%s%d.%d°С"),v<0?"-":"+",abs(v)/mul,(abs(v)%mul)*10/mul);
 }
 void labels(byte id,uint32_t t){
   char s[60]={};
   bool demo=mode==DEMO,calc=mode!=MAN;
-  int aa=demo?testA*10:enabled[0]&&validA(t)?air10:-1;
-  int kk=demo?testK*4:enabled[1]&&validK(t)?coolant4:-1;
+  int aa=demo?testA*10:enabled[0]&&validA(t)?airValue():INT16_MIN;
+  int kk=demo?testK*4:enabled[1]&&validK(t)?waterValue():INT16_MIN;
   byte rn=mode==MAN?rankNow():stage;
   const bool open=false;
   switch(id){
-    case 0:field(id,201,7,67,19,"РУ7.1",0,0x87ff,0x224c);break;
-    case 1:snprintf(s,60,"СТУП. %d / 6",rn);field(id,272,6,76,21,s,0,WH,NAV);break;
+    case 0:field(id,201,7,67,19,"РУ7.4",0,0x87ff,0x224c);break;
+    case 1:format(s,60,UI("СТУП. %d / 6"),rn);field(id,272,6,76,21,s,0,WH,NAV);break;
     case 2:field(id,354,6,114,21,demo?"МОДЕЛЬ":calc?"АВТО":"РУЧНОЙ",0,WH,0x034c);break;
     case 3:temperature(s,kk,4);field(id,221,68,124,39,s,kk>=400?2:3,RED,ICE);break;
-    case 4:snprintf(s,60,"%d°С",waterTarget);field(id,262,123,82,20,s,1,NAV,GOLD);break;
+    case 4:format(s,60,UI("%d°С"),waterTarget);field(id,262,123,82,20,s,1,NAV,GOLD);break;
     case 5:temperature(s,aa,10);field(id,358,64,110,27,s,2,BLUE,WH);break;
-    case 6:snprintf(s,60,"%d°С",airTarget);field(id,401,94,66,17,s,0,NAV,WH);break;
-    case 7:if(enabled[0]&&validA(t)&&humidity>=0)snprintf(s,60,"%d%%",humidity);
-      else strcpy(s,"--");field(id,389,118,71,24,s,1,NAV,WH);break;
+    case 6:format(s,60,UI("%d°С"),airTarget);field(id,401,94,66,17,s,0,NAV,WH);break;
+    case 7:if(enabled[0]&&validA(t)&&humidity>=0)format(s,60,UI("%d%%"),humidity);
+      else copyText(s,UI("--"));field(id,389,118,71,24,s,1,NAV,WH);break;
     case 8:field(id,218,150,130,24,alarm?"АВАРИЯ":waiting()?"ЖДУ ИК":preview?"ИМИТАЦИЯ":!running()?"ОЖИДАНИЕ":calc?"МОДЕЛЬ":"ИМИТАЦИЯ",0,WH,alarm?0xb800:running()&&proved&&!calc?RED:TEAL);break;
     case 9:field(id,355,150,116,24,"ВЫХОД ВЫКЛ",0,WH,open?0x0449:0xb8c3);break;
-    case 10:snprintf(s,60,"%d%%",fan);field(id,0,125,51,23,s,1,BLUE,BG);break;
-    case 11:snprintf(s,60,"%d%%",pump);field(id,253,194,104,31,s,3,0xba40,BG);break;
-    case 12:snprintf(s,60,"%d%%",mode==MAN?manualFanGoal():goalF);field(id,0,164,50,16,s,0,NAV,BG);break;
-    case 13:snprintf(s,60,"ЗАД. %d%%",mode==MAN?manualPumpGoal():goalP);field(id,292,269,87,18,s,0,NAV,BG);break;
-    case 14:field(id,78,293,93,22,alarm?"АВАРИЯ":calc?"МОДЕЛЬ":!critical()||!cutoff||polarity<0?"НЕТ":!validK(t)?"ОШИБКА":proved?"СИГНАЛ":"ОЖИДАНИЕ",0,alarm?0xfb28:proved?0x67d5:GOLD,NAV);break;
-    case 15:field(id,244,293,75,22,aa<0?"--":aa<airTarget*10?"ДА":"НЕТ",0,GOLD,NAV);break;
-    case 16:if(cutoff)snprintf(s,60,"%d°С",cutoff);else strcpy(s,"--");field(id,399,293,77,22,s,1,WH,NAV);break;
-    case 17:strcpy(s,config::failed?"ОШИБ":config::dirty||config::step?"ЗАП":"--");field(id,0,210,50,18,s,0,NAV,BG);break;
+    case 10:format(s,60,UI("%d%%"),fan);field(id,0,125,51,23,s,1,BLUE,BG);break;
+    case 11:format(s,60,UI("%d%%"),pump);field(id,253,194,104,31,s,3,0xba40,BG);break;
+    case 12:format(s,60,UI("%d%%"),mode==MAN?manualFanGoal():goalF);field(id,0,164,50,16,s,0,NAV,BG);break;
+    case 13:format(s,60,UI("ЗАД. %d%%"),mode==MAN?manualPumpGoal():goalP);field(id,292,269,87,18,s,0,NAV,BG);break;
+    case 14:field(id,78,293,93,22,alarm?"АВАРИЯ":waiting()?"ЖДУ ИК":diag::waterBad?"ОШ. К":diag::airBad?"ОШ. А":running()&&calc&&limited?"ПРЕДЕЛ":proved?"ИК ДА":"ИК НЕТ",0,alarm?0xfb28:proved?0x67d5:GOLD,NAV);break;
+    case 15:field(id,244,293,75,22,aa==INT16_MIN?"--":aa<airTarget*10?"ДА":"НЕТ",0,GOLD,NAV);break;
+    case 16:if(cutoff)format(s,60,UI("%d°С"),cutoff);else copyText(s,UI("--"));field(id,399,293,77,22,s,1,WH,NAV);break;
+    case 17:
+      if(config::failed||diag::journalError||stats::memoryError)copyText(s,UI("ОШИБ"));
+      else if(config::dirty||config::step)copyText(s,UI("ЗАП"));
+      else if(running())format(s,60,UI("%lu %s"),(unsigned long)(stats::session<60?stats::session:stats::session<3600?stats::session/60:min(stats::session/3600,uint32_t(999))),stats::session<60?"С":stats::session<3600?"М":"Ч");
+      else copyText(s,UI("--"));field(id,0,210,50,18,s,0,NAV,BG);break;
   }
 }
 uint32_t fanTime,dropTime,fireTime,labelTime;
 byte rotor=0,drip=0,flick=0,prevValve=2,oldN=255,oldDrops=255,oldFan=255;
 bool active(uint32_t t){
   bool main=page==HOME&&!alarm&&!hasNote;
-  if(lastScreen!=byte(main)){
+  static int previousNight=-1;
+  if(lastScreen!=byte(main)||previousNight!=nightMode){
+    previousNight=nightMode;
     lastScreen=main;bgRow=pos=repeat=task=0;
     memset(saved,0,sizeof saved);prevValve=2;oldN=oldDrops=oldFan=255;
     lcd::forget();
@@ -178,8 +184,8 @@ bool active(uint32_t t){
     return true;
   }
   if(!main)return false;
-  byte n=(mode==DEMO||(!preview&&proved))?rankNow():0;
-  byte amount=pump?1+(pump-1)/34:0;
+  byte n=animations&&(mode==DEMO||(!preview&&proved))?rankNow():0;
+  byte amount=animations&&pump?1+(pump-1)/34:0;
   const bool open=false;
   if(prevValve!=byte(open)){valve(open);labels(9,t);prevValve=open;return true;}
   static byte next=0;
@@ -188,8 +194,8 @@ bool active(uint32_t t){
     if(job==0&&(oldN!=n||(n&&t-fireTime>=95UL))){
     fireTime=t;oldN=n;flick=(flick+1)&7;flame(n,flick);return true;
   }
-  if(job==1&&(oldFan!=fan||(fan&&t-fanTime>=uint32_t(3000/(5+fan))))){
-    oldFan=fan;fanTime=t;rotor=fan?(rotor+1)%10:0;blade(rotor);return true;
+  if(job==1&&(oldFan!=(animations?fan:0)||(animations&&fan&&t-fanTime>=uint32_t(3000/(5+fan))))){
+    oldFan=animations?fan:0;fanTime=t;rotor=animations&&fan?(rotor+1)%10:0;blade(rotor);return true;
   }
   if(job==2&&(oldDrops!=amount||(amount&&t-dropTime>=uint32_t(1200/(17+pump))))){
     oldDrops=amount;dropTime=t;drip=(drip+1+pump/40)%45;drops(drip,amount);return true;

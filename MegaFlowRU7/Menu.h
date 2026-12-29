@@ -1,281 +1,341 @@
 #pragma once
 const char* modes[]={"РУЧНОЙ","АВТО РАСЧЕТ","МОДЕЛЬ"};
-const char* menuNames[]={"РЕЖИМ","ТЕМПЕРАТУРЫ","ПРЕДЕЛЫ","ДАТЧИКИ","ШЕСТЬ СТУПЕНЕЙ","РЕГУЛИРОВАНИЕ","СЕРВИС","ЖУРНАЛ","ГРАФИКИ","СТАТИСТИКА"};
-const char* temps[]={"ВОЗДУХ","АНТИФРИЗ","ОТСЕЧКА","ИК ЦИФ"};
+const byte menuPages[]={TEMPS,REG,PROTECT,GRAPHS,STATS,JOURNAL,DISPLAY_PAGE,SOUND,SERVICE,SYSTEM};
+const char* menuNames[]={"ТЕМПЕРАТУРА","РЕГУЛИРОВАНИЕ","ЗАЩИТА","ГРАФИКИ","СТАТИСТИКА","ЖУРНАЛ СОБЫТИЙ","ЭКРАН","ЗВУК","СЕРВИС","СИСТЕМА"};
+const char* causes[]={"","ОШИБКА ТЕРМОПАРЫ","ПЕРЕГРЕВ","НЕТ ИК","НЕТ ДАННЫХ ДАТЧИКОВ","МОДЕЛЬ / ПЕРЕГРЕВ","ПАМЯТЬ АВАРИЙ","ВНЕШНЯЯ БЛОКИРОВКА"};
+const char* temperatureLabels[]={"ЦЕЛЬ ВОЗДУХА","ЦЕЛЬ АНТИФРИЗА","КОРР. ВОЗДУХ","КОРР. АНТИФРИЗ"};
+const char* regulation[]={"ПРИОРИТЕТ","ГИСТ. ВОЗДУХ","ГИСТ. АНТИФРИЗ","ИНТЕРВАЛ","ПРЕДЕЛЫ","ШЕСТЬ СТУПЕНЕЙ"};
+const char* protectionLabels[]={"ОТСЕЧКА","ИК ЦИФ","ДАТЧИКИ"};
 const char* bounds[]={"ВЕНТ МИН","ВЕНТ МАКС","НАСОС МИН","НАСОС МАКС"};
 const char* sensors[]={"ВОЗДУХ","АНТИФРИЗ","ИК"};
-const char* causes[]={"","ОШИБКА ТЕРМОПАРЫ","ПЕРЕГРЕВ","НЕТ ИК","МОДЕЛЬ / НЕТ ДАННЫХ","МОДЕЛЬ / ПЕРЕГРЕВ","ПАМЯТЬ АВАРИЙ","ВНЕШНЯЯ БЛОКИРОВКА"};
-int* settings[]={&airTarget,&waterTarget,&cutoff,&polarity,&fminPct,&fmaxPct,&pminPct,&pmaxPct};
+const char* screenLabels[]={"НОЧНОЙ РЕЖИМ","АНИМАЦИИ","ЯРКОСТЬ НЕТ ВХОДА"};
+const char* soundLabels[]={"ТИП 0/1/2","ЗВУК КНОПОК","ПРОВЕРИТЬ ЗВУК"};
+const char* serviceLabels[]={"МОДЕЛЬ ВКЛ / ВЫКЛ","ДАТЧИКИ","ПРОВЕРИТЬ ЗВУК"};
+const char* systemLabels[]={"ВЕРСИЯ РУ7.4","ЗАВОДСКОЙ СБРОС"};
+int* temperatureSettings[]={&airTarget,&waterTarget,&airTrim,&waterTrim};
+int* regSettings[]={&priorityWater,&airBand,&waterBand,&intervalSec};
+int* limitSettings[]={&fminPct,&fmaxPct,&pminPct,&pmaxPct};
+int* screenSettings[]={&nightMode,&animations};
+int* soundSettings[]={&buzzer::buzzerType,&buzzer::keySound};
+
 bool editing=false;
+byte parentPage=MENU,menuCursor=0,parentCursor=0;
+uint32_t lastUser=0;
 int journalAge=0;
 bool dayStats=false;
 #include "GraphView.h"
-const char* regulation[]={"ПРИОРИТЕТ","ГИСТ. ВОЗДУХ","ГИСТ. АНТИФРИЗ","ИНТЕРВАЛ"};
-int* regValues[]={&priorityWater,&airBand,&waterBand,&intervalSec};
-int getValue(){
-  if(page==MENU)return mode;
-  if(page==SENS)return enabled[cursor];
-  if(page==REG)return *regValues[cursor];
-  return *settings[(page==TEMPS?0:4)+cursor];
+
+byte itemCount(){
+  switch(page){
+    case MENU:return sizeof menuPages;
+    case REG:return 6;
+    case PROTECT:case SENS:case DISPLAY_PAGE:case SOUND:case SERVICE:return 3;
+    case SYSTEM:return 2;
+    default:return 4;
+  }
+}
+int getValue(byte item){
+  switch(page){
+    case TEMPS:return *temperatureSettings[item];
+    case REG:return *regSettings[item];
+    case PROTECT:return item==0?cutoff:polarity;
+    case SENS:return enabled[item];
+    case LIMITS:return *limitSettings[item];
+    case DISPLAY_PAGE:return *screenSettings[item];
+    case SOUND:return *soundSettings[item];
+    default:return 0;
+  }
 }
 void changeEdit(int d){
+  int lo=0,hi=1,step=1;
   if(!d)return;
-  if(page==MENU){edit=constrain(edit+d,0,1);return;}
-  if(page==SENS){edit=constrain(edit+d,0,1);return;}
-  if(page==REG){
-    int hi[]={1,airTarget,waterTarget,255};
-    edit=constrain(edit+d,cursor==0?0:1,hi[cursor]);return;
+  switch(page){
+    case TEMPS:
+      lo=cursor<2?1:-10;
+      hi=cursor==0?50:cursor==1?119:10;
+      break;
+    case REG:
+      lo=cursor?1:0;
+      hi=cursor==0?1:cursor==1?airTarget:cursor==2?waterTarget:255;
+      break;
+    case PROTECT:hi=cursor==0?120:1;break;
+    case LIMITS:
+      step=POWER_STEP;hi=100;
+      if(cursor%2)lo=*limitSettings[cursor-1]+MIN_SPAN;
+      else hi=*limitSettings[cursor+1]-MIN_SPAN;
+      break;
+    case SOUND:if(cursor==0)hi=2;break;
   }
-  if(page==TEMPS){
-    int hi[]={50,119,120,1};
-    edit=constrain(edit+d,cursor==3?0:1,hi[cursor]);return;
-  }
-  int other=*settings[4+(cursor^1)];
-  if(cursor%2)edit=constrain(edit+POWER_STEP*d,other+MIN_SPAN,100);
-  else edit=constrain(edit+POWER_STEP*d,0,other-MIN_SPAN);
+  edit=constrain(edit+d*step,lo,hi);
 }
-void saveEdit(uint32_t t){
-  if(page==MENU){
-    if(edit==AUTO_VIEW&&(!critical()||!enabled[0])){info("ВКЛЮЧИТЕ ДАТЧИКИ");return;}
-    if(!selectRunMode(edit,t))return;
-    editing=false;hasNote=false;return;
-  }else if(page==SENS){
-    enabled[cursor]=edit;
-    if(!edit){mode=MAN;manualF=manualP=0;}
-  }else if(page==REG){
-    *regValues[cursor]=edit;
-  }else{
-    *settings[(page==TEMPS?0:4)+cursor]=edit;
-    airBand=min(airBand,airTarget);waterBand=min(waterBand,waterTarget);
-    if(page==TEMPS&&cursor==3)pinMode(IR,polarity==0?INPUT_PULLUP:INPUT);
+void saveEdit(){
+  switch(page){
+    case TEMPS:
+      *temperatureSettings[cursor]=edit;
+      airBand=min(airBand,airTarget);waterBand=min(waterBand,waterTarget);
+      break;
+    case REG:*regSettings[cursor]=edit;break;
+    case PROTECT:
+      if(cursor==0)cutoff=edit;
+      else{polarity=edit;pinMode(IR,polarity==1?INPUT:INPUT_PULLUP);}
+      dark=proved=light=false;
+      break;
+    case SENS:
+      enabled[cursor]=edit;
+      if(!edit){selectRunMode(MAN,millis());manualF=manualP=0;}
+      dark=proved=light=false;
+      break;
+    case LIMITS:*limitSettings[cursor]=edit;break;
+    case DISPLAY_PAGE:*screenSettings[cursor]=edit;break;
+    case SOUND:buzzer::clear();*soundSettings[cursor]=edit;break;
   }
-  dark=proved=light=false;
   editing=false;hasNote=false;
+}
+void openSubpage(byte target){
+  parentPage=page;parentCursor=cursor;page=target;cursor=0;
+}
+void openRoot(){
+  page=MENU;cursor=menuCursor;
+}
+bool pageAction(uint32_t t){
+  if(page==REG&&cursor>=4){openSubpage(cursor==4?LIMITS:TABLE);return true;}
+  if(page==PROTECT&&cursor==2){openSubpage(SENS);return true;}
+  if(page==SERVICE&&cursor==1){openSubpage(SENS);return true;}
+  if(page==DISPLAY_PAGE&&cursor==2){info(UI("ПОДСВЕТКА БЕЗ УПРАВЛ."));return true;}
+  if((page==SOUND||page==SERVICE)&&cursor==2){buzzer::play(buzzer::Check,t);return true;}
+  if(page==SYSTEM&&cursor==0)return true;
+  if(running()&&page!=DISPLAY_PAGE&&page!=SOUND){
+    info(UI("СНАЧАЛА СТОП"));return true;
+  }
+  if(page==SERVICE){
+    selectRunMode(mode==DEMO?MAN:DEMO,t);home();return true;
+  }
+  return false;
 }
 void controls(uint32_t t){
   int a=rotation(26,27,0),b=rotation(28,32,1);
   bool back=keyEvent(0,t),up=keyEvent(1,t),down=keyEvent(2,t),ok=keyEvent(3,t),go=keyEvent(4,t);
+  bool swap=keyEvent(5,t),graphs=keyEvent(6,t);
+  if(a||b||back||up||down||ok||go||swap||graphs)lastUser=t;
   if(alarm&&ok)buzzer::acknowledge();
-  if(!alarm&&(back||up||down||ok||go))buzzer::play(buzzer::Key,t);
-  // Виртуальную температуру нужно уметь снизить при аварии модели.
-  if(alarm==5 && mode==DEMO)testK=constrain(testK+b,0,120);
-  if(!digitalRead(31)||!digitalRead(29)||alarm){
-    stopRun();home();editing=false;return;
-  }
+  if(!alarm&&(back||up||down||ok||go||swap||graphs))buzzer::play(buzzer::Key,t);
+  if(alarm==5)testK=constrain(testK+b,0,120);
+  if(stopPressed()||alarm){stopRun();home();editing=false;return;}
+  if(page!=HOME&&t-lastUser>=60000UL){home();editing=false;return;}
   if(back){
     hasNote=false;
     if(editing){editing=false;return;}
-    if(page==HOME){page=MENU;cursor=0;}
+    if(page==HOME)openRoot();
     else if(page==MENU)home();
-    else {cursor=page-1;page=MENU;}
+    else if(page==LIMITS||page==TABLE||page==SENS){page=parentPage;cursor=parentCursor;}
+    else openRoot();
     return;
   }
   if(page==HOME){
     if(editing){
       if(!hasNote){editing=false;return;}
-      if(ok){
+      if(ok||swap){
         if(selectRunMode(edit,t))hasNote=false;
         editing=false;
       }
       return;
     }
-    if(ok&&mode!=DEMO){
-      edit=mode==MAN?AUTO_VIEW:MAN;
-      editing=true;
-      info(edit==MAN?"ОК / РУЧНОЙ":"ОК / АВТО РАСЧЕТ");
+    if(graphs){page=GRAPHS;return;}
+    if((ok||swap)&&mode!=DEMO){
+      edit=mode==MAN?AUTO_VIEW:MAN;editing=true;
+      info(edit==MAN?UI("ОК / РУЧНОЙ"):UI("ОК / АВТО РАСЧЕТ"));
       return;
     }
     if(mode==MAN){
       if(a&&inheritedFan){manualF=(transferFan+2)/5*5;inheritedFan=false;}
       if(b&&inheritedPump){manualP=(transferPump+2)/5*5;inheritedPump=false;}
       manualF=constrain(manualF+POWER_STEP*a,0,100);
-      if(!critical()){manualP=0;if(b)info("НАСОС ЗАБЛОКИРОВАН");}
+      if(!critical()){manualP=0;if(b)info(UI("НАСОС ЗАБЛОКИРОВАН"));}
       else if(!running()||manualP>0)manualP=constrain(manualP+POWER_STEP*b,0,100);
-      else if(b)info("НАСОС / НОВЫЙ ПУСК");
-    }else if(mode==DEMO){
+      else if(b)info(UI("НАСОС / НОВЫЙ ПУСК"));
+    }else if(mode==AUTO_VIEW){
+      if(a)airTarget=constrain(airTarget+a,1,50);
+      if(b&&(!running()||cutoff>1))waterTarget=constrain(waterTarget+b,1,running()?cutoff-1:119);
+      airBand=min(airBand,airTarget);waterBand=min(waterBand,waterTarget);
+    }else{
       testA=constrain(testA+a,0,50);testK=constrain(testK+b,0,120);
     }
     if(go)startRun(t);
     return;
   }
+  int delta=int(down)-int(up);
   if(page==GRAPHS){
-    graphSpan=(graphSpan+4+a+int(down)-int(up))%4;
+    graphSpan=(graphSpan+4+a+delta)%4;
     graphChannel=(graphChannel+3+b+int(ok))%3;
     return;
   }
-  if(page==STATS){
+  if(page==STATS||page==JOURNAL){
     if(ok){
-      if(editing)stats::reset();
+      if(editing){
+        if(page==STATS)stats::reset();
+        else {diag::enqueue(diag::Cleared);journalAge=0;}
+      }
       editing=!editing;
     }
-    if(!editing&&(a||b||up||down))dayStats=!dayStats;
-    return;
-  }
-  if(page==JOURNAL){
-    if(ok){
-      if(editing){diag::enqueue(diag::Cleared);journalAge=0;}
-      editing=!editing;
-    }
-    if(!editing)journalAge=constrain(journalAge+a+b+int(down)-int(up),0,diag::capacity-1);
-    return;
-  }
-  if(page==SERVICE){
-    if(ok){
-      if(running())info("СНАЧАЛА СТОП");
-      else {selectRunMode(mode==DEMO?MAN:DEMO,t);home();}
+    if(!editing){
+      if(page==STATS&&(a||b||delta))dayStats=!dayStats;
+      if(page==JOURNAL)journalAge=constrain(journalAge+a+b+delta,0,diag::capacity-1);
     }
     return;
   }
-  if(page==TABLE){if(ok){page=MENU;cursor=4;}return;}
-  int d=(down?1:0)-(up?1:0);
+  if(page==TABLE){if(ok){page=parentPage;cursor=parentCursor;}return;}
   if(editing){
-    changeEdit(a+b-d);
-    if(ok&&edit>=0)saveEdit(t);
+    if(page==SYSTEM){
+      if(ok){
+        config::apply(config::defaults);
+        pinMode(IR,INPUT_PULLUP);dark=proved=light=false;
+        buzzer::clear();editing=false;home();
+      }
+    }else{
+      changeEdit(a+b-delta);
+      if(ok&&edit>=-10)saveEdit();
+    }
     return;
   }
-  int count=page==MENU?10:page==SENS?3:4;
-  cursor=(cursor+count+a+d)%count;
-  if(page==MENU && cursor && ok){
-    page=cursor+1;cursor=0;
-    return;
-  }
-  if((ok||b) && !(page==MENU&&cursor)){
-    if(running()&&page!=MENU){info("СНАЧАЛА СТОП");return;}
-    edit=getValue();editing=true;changeEdit(b);
+  int count=itemCount();
+  cursor=(cursor+count+a+delta)%count;
+  if(page==MENU){
+    if(ok){menuCursor=cursor;page=menuPages[cursor];cursor=0;}
+  }else if(ok||b){
+    if(pageAction(t)||(!ok&&page==SYSTEM))return;
+    if(page==SYSTEM){editing=true;return;}
+    edit=getValue(cursor);editing=true;changeEdit(b);
   }
 }
 #include "Dashboard.h"
 void render(uint32_t t){
   static byte row=0,prev=255;
   static uint32_t last=0;
-  if(hasNote&&t-noteAt>=2200UL)hasNote=false;
+  if(hasNote&&int32_t(t-noteAt)>=2200)hasNote=false;
   bool painted=false;
 #if PANEL
   if(prev!=page&&(prev==GRAPHS||page==GRAPHS))dash::lastScreen=255;
   painted=dash::active(t);
   if(page==GRAPHS&&!painted)plot::draw();
+  if(!painted)lcd::flush();
   if(page!=GRAPHS)plot::shown=false;
 #endif
   if(prev!=page){row=0;prev=page;}
   if(t-last<17)return;
   last=t;
   char s[90]={},a[16],k[18];uint16_t color=0xffff;
-  if(!enabled[0])strcpy(a,"ВЫКЛ");
-  else if(!validA(t))strcpy(a,"ОШИБКА");
-  else snprintf(a,sizeof a,"%d.%d °С",air10/10,air10%10);
-  if(!enabled[1])strcpy(k,"ВЫКЛ");
-  else if(!validK(t))strcpy(k,"ОШИБКА");
-  else snprintf(k,sizeof k,"%d.%02d °С",coolant4/4,coolant4%4*25);
+  if(!enabled[0])copyText(a,UI("ВЫКЛ"));
+  else if(!validA(t))copyText(a,UI("ОШИБКА"));
+  else format(a,sizeof a,UI("%s%d.%d °С"),airValue()<0?"-":"",abs(airValue())/10,abs(airValue())%10);
+  if(!enabled[1])copyText(k,UI("ВЫКЛ"));
+  else if(!validK(t))copyText(k,UI("ОШИБКА"));
+  else format(k,sizeof k,UI("%s%d.%02d °С"),waterValue()<0?"-":"",abs(waterValue())/4,abs(waterValue())%4*25);
   if(row==0)color=0x07ff;
   if(row==7)color=0xfd20;
-  if(row==7&&hasNote)strcpy(s,note);
+  if(row==7&&hasNote)copyText(s,note);
   else if(page==HOME){
-    if(mode==DEMO){snprintf(a,sizeof a,"%d °С",testA);snprintf(k,sizeof k,"%d °С",testK);}
+    if(mode==DEMO){format(a,sizeof a,UI("%d °С"),testA);format(k,sizeof k,UI("%d °С"),testK);}
     switch(row){
       case 0:if(alarm){strcpy(s,causes[alarm]);color=0xf800;}
-        else if(waiting())strcpy(s,"АВТО / ЖДУ ИК");
-        else if(preview)strcpy(s,"РУЧНОЙ / НАСОС ИМИТ");
-        else snprintf(s,sizeof s,"%s / %s",modes[mode],running()?"ИМИТАЦИЯ":"СТОП");break;
-      case 1:snprintf(s,sizeof s,"ВОЗДУХ %s / %d",a,airTarget);break;
-      case 2:snprintf(s,sizeof s,"АНТИФРИЗ %s / %d",k,waterTarget);break;
-      case 3:snprintf(s,sizeof s,"ВЕНТИЛЯТОР %3d%% / %3d%%",fan,mode==MAN?manualFanGoal():goalF);color=0x07ff;break;
+        else if(waiting())copyText(s,UI("АВТО / ЖДУ ИК"));
+        else if(preview)copyText(s,UI("РУЧНОЙ / НАСОС ИМИТ"));
+        else format(s,sizeof s,UI("%s / %s"),modes[mode],running()?"ИМИТАЦИЯ":"СТОП");break;
+      case 1:format(s,sizeof s,UI("ВОЗДУХ %s / %d"),a,airTarget);break;
+      case 2:format(s,sizeof s,UI("АНТИФРИЗ %s / %d"),k,waterTarget);break;
+      case 3:format(s,sizeof s,UI("ВЕНТИЛЯТОР %3d%% / %3d%%"),fan,mode==MAN?manualFanGoal():goalF);color=0x07ff;break;
       case 4:snprintf(s,sizeof s,preview?"ИМИТАЦИЯ   %3d%% / %3d%%":"НАСОС      %3d%% / %3d%%",pump,mode==MAN?manualPumpGoal():goalP);color=0xfd20;break;
-      case 5:if(mode!=MAN)snprintf(s,sizeof s,"СТУПЕНЬ %d / 6",stage);
-        else snprintf(s,sizeof s,"ИК %s / РЕЛЕ ВЫКЛ",!enabled[2]?"ВЫКЛ":proved?"ДА":"НЕТ");break;
-      case 6:if(preview)strcpy(s,"ВЫХОД НАСОСА ВЫКЛ");
-        else if(mode!=MAN)strcpy(s,"ТОЛЬКО РАСЧЕТ");
-        else if(!critical())strcpy(s,"ТОЛЬКО ВЕНТИЛЯТОР");
-        else if(!cutoff||polarity<0)strcpy(s,"ЗАЩИТА НЕ НАСТРОЕНА");
-        else snprintf(s,sizeof s,"СТЕНД / ОТСЕЧКА %d °С",cutoff);break;
+      case 5:if(mode!=MAN)format(s,sizeof s,UI("СТУПЕНЬ %d / 6"),stage);
+        else format(s,sizeof s,UI("ИК %s / РЕЛЕ ВЫКЛ"),!enabled[2]?"ВЫКЛ":proved?"ДА":"НЕТ");break;
+      case 6:if(preview)copyText(s,UI("ВЫХОД НАСОСА ВЫКЛ"));
+        else if(mode!=MAN)copyText(s,UI("ТОЛЬКО РАСЧЕТ"));
+        else if(!critical())copyText(s,UI("ТОЛЬКО ВЕНТИЛЯТОР"));
+        else if(!cutoff||polarity<0)copyText(s,UI("ЗАЩИТА НЕ НАСТРОЕНА"));
+        else format(s,sizeof s,UI("СТЕНД / ОТСЕЧКА %d °С"),cutoff);break;
       default:if(alarm)strcpy(s,resetReady?"СБРОС / СТОП НА 2 С":"УСТРАНИТЕ ПРИЧИНУ");
-        else if(config::failed||diag::journalError||stats::memoryError)strcpy(s,"ОШИБКА ЗАПИСИ");
-        else if(diag::waterBad)strcpy(s,"ОШИБКА АНТИФРИЗА");
-        else if(diag::airBad)strcpy(s,"ПРОВЕРЬТЕ ДАТЧИК ВОЗДУХА");
-        else if(config::dirty||config::step)strcpy(s,"ОЖИДАНИЕ ЗАПИСИ");
-        else if(running())strcpy(s,"ВЫХОДЫ ВЫКЛ");
-        else strcpy(s,"МЕНЮ / КНОПКА 38");
+        else if(config::failed||diag::journalError||stats::memoryError)copyText(s,UI("ОШИБКА ЗАПИСИ"));
+        else if(diag::waterBad)copyText(s,UI("ОШИБКА АНТИФРИЗА"));
+        else if(diag::airBad)copyText(s,UI("ПРОВЕРЬТЕ ДАТЧИК ВОЗДУХА"));
+        else if(config::dirty||config::step)copyText(s,UI("ОЖИДАНИЕ ЗАПИСИ"));
+        else if(running())copyText(s,UI("ВЫХОДЫ ВЫКЛ"));
+        else copyText(s,UI("МЕНЮ / КНОПКА 38"));
     }
   }else if(page==GRAPHS){
     const char* spans[]={"15 МИН","1 Ч","6 Ч","24 Ч"};
     const char* channels[]={"ВОЗДУХ","АНТИФРИЗ","СТУПЕНЬ"};
-    if(row==0)snprintf(s,sizeof s,"%s / %s",channels[graphChannel],spans[graphSpan]);
+    if(row==0)format(s,sizeof s,UI("%s / %s"),channels[graphChannel],spans[graphSpan]);
 #if PANEL
-    if(row==1)snprintf(s,sizeof s,"ШКАЛА %d / %d",graphLow-(graphChannel==2?0:20),graphHigh-(graphChannel==2?0:20));
+    if(row==1)format(s,sizeof s,UI("ШКАЛА %d / %d"),graphLow-(graphChannel==2?0:20),graphHigh-(graphChannel==2?0:20));
 #else
     if(row>0&&row<7){
       byte value=history::get(graphSpan,row-1,graphChannel);
-      if(value!=history::missing)snprintf(s,sizeof s,"ТОЧКА %u / %d",row,value-(graphChannel==2?0:20));
+      if(value!=history::missing)format(s,sizeof s,UI("ТОЧКА %u / %d"),row,value-(graphChannel==2?0:20));
     }
 #endif
-    if(row==7)strcpy(s,"ВВЕРХ / ОК / НАЗАД");
+    if(row==7)copyText(s,UI("ВВЕРХ / ОК / НАЗАД"));
   }else if(page==STATS){
     stats::Record totals=dayStats?stats::lastDay():stats::counts;
     if(row==0)strcpy(s,dayStats?"ПОСЛЕДНИЕ 24 Ч":"СТАТИСТИКА / ВСЕ");
-    if(row==1)snprintf(s,sizeof s,"КОНТРОЛЛЕР %lu С",(unsigned long)(totals.total-totals.resetAt));
-    if(row==2)snprintf(s,sizeof s,"ИМИТАЦИЯ %lu С",(unsigned long)totals.virtualRun);
-    if(row==3)snprintf(s,sizeof s,"МОДЕЛЬ %lu С",(unsigned long)totals.modelRun);
-    if(row==4)strcpy(s,"ОБОРУД. НЕТ ДАННЫХ");
-    if(row==5)snprintf(s,sizeof s,"П %lu / С %lu / А %lu",(unsigned long)totals.starts,(unsigned long)totals.stops,(unsigned long)totals.faults);
-    if(row==6)snprintf(s,sizeof s,"СЕАНС %lu С",(unsigned long)(running()?stats::session:0));
+    if(row==1)format(s,sizeof s,UI("КОНТРОЛЛЕР %lu С"),(unsigned long)(totals.total-totals.resetAt));
+    if(row==2)format(s,sizeof s,UI("ИМИТАЦИЯ %lu С"),(unsigned long)totals.virtualRun);
+    if(row==3)format(s,sizeof s,UI("МОДЕЛЬ %lu С"),(unsigned long)totals.modelRun);
+    if(row==4)copyText(s,UI("ОБОРУД. НЕТ ДАННЫХ"));
+    if(row==5)format(s,sizeof s,UI("П %lu / С %lu / А %lu"),(unsigned long)totals.starts,(unsigned long)totals.stops,(unsigned long)totals.faults);
+    if(row==6)format(s,sizeof s,UI("СЕАНС %lu С"),(unsigned long)(running()?stats::session:0));
     if(row==7)strcpy(s,editing?"ОК / СБРОСИТЬ":"ОК / СБРОС");
   }else if(page==JOURNAL){
     diag::Entry entry;
     bool found=diag::entryAt(journalAge,entry);
-    if(row==0)strcpy(s,"ЖУРНАЛ СОБЫТИЙ");
+    if(row==0)copyText(s,UI("ЖУРНАЛ СОБЫТИЙ"));
     else if(row==7)strcpy(s,editing?"ОК / УДАЛИТЬ ЖУРНАЛ":"ОК / ОЧИСТИТЬ");
     else if(row==1)strcpy(s,found?diag::eventText(entry.code):"НЕТ ЗАПИСИ");
     else if(found){
-      if(row==2)snprintf(s,sizeof s,"НОМЕР %lu / КОД %u",(unsigned long)entry.seq,entry.detail);
-      if(row==3)snprintf(s,sizeof s,"ОБЩАЯ %lu С",(unsigned long)entry.total);
-      if(row==4)snprintf(s,sizeof s,"ОТ ПУСКА %lu С",(unsigned long)entry.uptime);
-      if(row==5)snprintf(s,sizeof s,"А %d / К %d",entry.air,entry.water);
-      if(row==6)snprintf(s,sizeof s,"%s / %u",modes[entry.mode],entry.stage);
+      if(row==2)format(s,sizeof s,UI("НОМЕР %lu / КОД %u"),(unsigned long)entry.seq,entry.detail);
+      if(row==3)format(s,sizeof s,UI("ОБЩАЯ %lu С"),(unsigned long)entry.total);
+      if(row==4)format(s,sizeof s,UI("ОТ ПУСКА %lu С"),(unsigned long)entry.uptime);
+      if(row==5)format(s,sizeof s,UI("А %d / К %d"),entry.air,entry.water);
+      if(row==6)format(s,sizeof s,UI("%s / %u"),modes[entry.mode],entry.stage);
     }
-  }else if(row==0){
-    strcpy(s,page==MENU?"МЕНЮ":page==TEMPS?"ТЕМПЕРАТУРЫ И ЗАЩИТА":page==LIMITS?"ПРЕДЕЛЫ СТУПЕНЕЙ":page==SENS?"ДАТЧИКИ":page==REG?"РЕГУЛИРОВАНИЕ":page==SERVICE?"СЕРВИС / БЕЗ ВЫХОДОВ":"СТУПЕНЬ   ВЕНТ   НАСОС");
-  }else if(page==SERVICE){
-    if(row==1)strcpy(s,mode==DEMO?"ОК / ВЫЙТИ ИЗ МОДЕЛИ":"ОК / ВКЛЮЧИТЬ МОДЕЛЬ");
-    else if(row==2)snprintf(s,sizeof s,"ВОЗДУХ %s",a);
-    else if(row==3)snprintf(s,sizeof s,"АНТИФРИЗ %s",k);
-    else if(row==4)snprintf(s,sizeof s,"ИК АН %d / ЦИФ %d",irRaw,irLevel);
   }else if(page==MENU){
-    byte i=min(max(int(cursor)-3,0),3)+row-1;
-    if(i==0)snprintf(s,sizeof s,"РЕЖИМ / %s",modes[editing?edit:mode]);
-    else strcpy(s,menuNames[i]);
-    if(cursor==i)color=0x07e0;
-  }else if(row==7){
-    strcpy(s,running()?"ПРОСМОТР / СТОП 31":editing?"ОК ПРИМЕНИТЬ / НАЗАД":"ОК ВЫБОР / НАЗАД");
+    if(!row)copyText(s,UI("НАСТРОЙКИ"));
+    else{
+      int item=constrain(int(cursor)-3,0,3)+row-1;
+      strcpy(s,menuNames[item]);if(cursor==item)color=0x07e0;
+    }
   }else if(page==TABLE){
-    snprintf(s,sizeof s,"%d          %3d%%   %3d%%",row,level(fminPct,fmaxPct,row),level(pminPct,pmaxPct,row));
-    if(stage==row)color=0x07e0;
+    if(!row)copyText(s,UI("СТУПЕНЬ / ВЕНТ / НАСОС"));
+    else if(row<7)format(s,sizeof s,UI("%u    %3d%%    %3d%%"),row,level(fminPct,fmaxPct,row),level(pminPct,pmaxPct,row));
   }else{
-    byte i=row-1;
-    bool sel=cursor==i;
-    if(sel)color=editing?0xfd20:0x07e0;
-    if(page==MENU){
-      if(!i)snprintf(s,sizeof s,"РЕЖИМ / %s",modes[editing?edit:mode]);
-      else strcpy(s,menuNames[i]);
-    }else if(page==REG&&i<4){
-      int value=sel&&editing?edit:*regValues[i];
-      if(i==0)snprintf(s,sizeof s,"%s / %s",regulation[i],value?"АНТИФРИЗ":"ВОЗДУХ");
-      else snprintf(s,sizeof s,"%s / %d %s",regulation[i],value,i==3?"С":"°С");
-    }else if(page==REG){
-      // No extra rows in this settings page.
-    }else if(page==SENS){
-      if(i<3)snprintf(s,sizeof s,"%s / %s",sensors[i],(sel&&editing?edit:enabled[i])?"ВКЛ":"ВЫКЛ");
-      else if(i==3)snprintf(s,sizeof s,"ВОЗДУХ %s",a);
-      else if(i==4)snprintf(s,sizeof s,"АНТИФРИЗ %s",k);
-      else if(enabled[2])snprintf(s,sizeof s,"ИК АН %d / ЦИФ %d",irRaw,irLevel);
-      else strcpy(s,"ИК ВЫКЛ");
-    }else if(i<4){
-      int v=editing&&sel?edit:*settings[(page==TEMPS?0:4)+i];
-      if(page==LIMITS)snprintf(s,sizeof s,"%s / %d%%",bounds[i],v);
-      else if(i==3&&v<0)strcpy(s,"ИК ЦИФ / ВЫБРАТЬ");
-      else if(i==2&&!v)strcpy(s,"ОТСЕЧКА / ЗАДАТЬ");
-      else snprintf(s,sizeof s,"%s / %d%s",temps[i],v,i==3?"":" °С");
-    }else if(i==4)strcpy(s,page==LIMITS?"ШАГ 5% / РАЗМАХ ОТ 25%":"ОТСЕЧКА ВЫШЕ ЦЕЛИ");
-    else if(page==TEMPS&&!enabled[2])strcpy(s,"ИК ВЫКЛ");
-    else if(page==TEMPS)snprintf(s,sizeof s,"СЕЙЧАС ЦИФ %d",irLevel);
+    const char* const* labels=page==TEMPS?temperatureLabels:page==REG?regulation:page==PROTECT?protectionLabels:
+      page==LIMITS?bounds:page==SENS?sensors:page==DISPLAY_PAGE?screenLabels:page==SOUND?soundLabels:
+      page==SERVICE?serviceLabels:systemLabels;
+    if(!row){
+      if(page==LIMITS)copyText(s,UI("ПРЕДЕЛЫ"));
+      else if(page==SENS)copyText(s,UI("ДАТЧИКИ"));
+      else strcpy(s,menuNames[menuCursor]);
+    }else if(row==7){
+      if(page==SYSTEM&&editing)copyText(s,UI("ОК / СБРОСИТЬ"));
+      else if(hasNote)copyText(s,note);
+      else copyText(s,editing?UI("ОК / ПРИМЕНИТЬ"):UI("ОК / ВЫБОР"));
+    }else if(row<=itemCount()){
+      byte i=row-1;
+      bool selected=cursor==i;
+      if(selected)color=editing?0xfd20:0x07e0;
+      bool value=page==TEMPS||page==LIMITS||page==SENS||(page==REG&&i<4)||
+        ((page==PROTECT||page==DISPLAY_PAGE||page==SOUND)&&i<2);
+      int v=0;
+      if(value)v=selected&&editing?edit:getValue(i);
+      if(!value)strcpy(s,labels[i]);
+      else if(page==REG&&i==0)format(s,sizeof s,UI("%s / %s"),labels[i],v?"АНТИФРИЗ":"ВОЗДУХ");
+      else if(page==PROTECT&&(i==0?v==0:v<0))format(s,sizeof s,UI("%s / НЕ ЗАДАНО"),labels[i]);
+      else format(s,sizeof s,UI("%s / %d"),labels[i],v);
+    }
+    if(page==SENS&&row>=4&&row<=6){
+      if(row==4)format(s,sizeof s,UI("ВОЗДУХ %s"),a);
+      if(row==5)format(s,sizeof s,UI("АНТИФРИЗ %s"),k);
+      if(row==6)format(s,sizeof s,UI("ИК АН %d / ЦИФ %d"),irRaw,irLevel);
+    }
   }
-  Serial.println(s);if(!painted&&(page!=GRAPHS||row<2||row==7))lcd::update(row,s,color);row=(row+1)%8;
+  if(Serial.availableForWrite()>int(strlen(s))+2)Serial.println(s);
+  if(!painted&&(page!=GRAPHS||row<2||row==7))lcd::update(row,s,color);
+  row=(row+1)%8;
 }
