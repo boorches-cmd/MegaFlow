@@ -29,6 +29,13 @@ int main(){
   coolant4=320;kRead=true;lastK=clockMs;
   startRun(clockMs);
   assert(alarm==2&&!running());
+  assert(pin[39]==HIGH);
+  click(38);assert(page==PROTECT&&cursor==0&&alarm==2);
+  click(42);assert(editing&&edit==80);
+  click(40);assert(edit==81);
+  click(42);assert(!editing&&cutoff==81&&diag::faultLimit==80&&alarm==2);
+  click(30);assert(!running()&&pin[39]==HIGH);
+  click(38);assert(page==HOME&&alarm==2&&pin[39]==HIGH);
   telemetry::trackLoop(UINT32_MAX-100);
   telemetry::trackLoop(200);
   assert(telemetry::maxLoopGap==301);
