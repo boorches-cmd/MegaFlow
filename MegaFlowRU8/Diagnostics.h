@@ -80,7 +80,7 @@ void load(){
   next=size=0;journalError=false;
   airBad=waterBad=false;
   bootSeconds=0;lastSecond=millis();
-  buzzer::begin();
+  buzzer::clear();
   enqueue(Boot,resetFlags);
   buzzer::play(alarm?buzzer::Fault:buzzer::Boot,millis());
 }

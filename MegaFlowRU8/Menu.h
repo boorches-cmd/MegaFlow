@@ -2,16 +2,16 @@
 const char* modes[]={"РУЧНОЙ","АВТО РАСЧЕТ","МОДЕЛЬ"};
 const byte menuPages[]={TEMPS,REG,PROTECT,GRAPHS,STATS,JOURNAL,DISPLAY_PAGE,SOUND,SERVICE,SYSTEM};
 const char* menuNames[]={"ТЕМПЕРАТУРА","РЕГУЛИРОВАНИЕ","ЗАЩИТА","ГРАФИКИ","СТАТИСТИКА","ЖУРНАЛ СОБЫТИЙ","ЭКРАН","ЗВУК","СЕРВИС","СИСТЕМА"};
-const char* causes[]={"","ОШИБКА ТЕРМОПАРЫ","ПЕРЕГРЕВ","НЕТ ИК","НЕТ ДАННЫХ ДАТЧИКОВ","МОДЕЛЬ / ПЕРЕГРЕВ","ПАМЯТЬ АВАРИЙ","ВНЕШНЯЯ БЛОКИРОВКА"};
+const char* causes[]={"","ОШИБКА ТЕРМОПАРЫ","ПЕРЕГРЕВ","НЕТ ИК","НЕТ ДАННЫХ ДАТЧИКОВ","МОДЕЛЬ / ПЕРЕГРЕВ","ПАМЯТЬ АВАРИЙ","АРХИВНАЯ БЛОКИРОВКА"};
 const char* temperatureLabels[]={"ЦЕЛЬ ВОЗДУХА","ЦЕЛЬ АНТИФРИЗА","КОРР. ВОЗДУХ","КОРР. АНТИФРИЗ"};
 const char* regulation[]={"ПРИОРИТЕТ","ГИСТ. ВОЗДУХ","ГИСТ. АНТИФРИЗ","ИНТЕРВАЛ","ПРЕДЕЛЫ","ШЕСТЬ СТУПЕНЕЙ"};
 const char* protectionLabels[]={"ОТСЕЧКА","ИК ЦИФ","ДАТЧИКИ"};
 const char* bounds[]={"ВЕНТ МИН","ВЕНТ МАКС","НАСОС МИН","НАСОС МАКС"};
 const char* sensors[]={"ВОЗДУХ","АНТИФРИЗ","ИК"};
-const char* screenLabels[]={"НОЧНОЙ РЕЖИМ","АНИМАЦИИ","ЯРКОСТЬ НЕТ ВХОДА"};
-const char* soundLabels[]={"ТИП 0/1/2","ЗВУК КНОПОК","ПРОВЕРИТЬ ЗВУК"};
+const char* screenLabels[]={"НОЧНОЙ РЕЖИМ","АНИМАЦИИ"};
+const char* soundLabels[]={"ЗУММЕР","ЗВУК КНОПОК","ПРОВЕРИТЬ ЗВУК"};
 const char* serviceLabels[]={"МОДЕЛЬ ВКЛ / ВЫКЛ","ДАТЧИКИ","ПРОВЕРИТЬ ЗВУК"};
-const char* systemLabels[]={"ВЕРСИЯ РУ8.0","ЗАВОДСКОЙ СБРОС"};
+const char* systemLabels[]={"ВЕРСИЯ РУ8.1","ЗАВОДСКОЙ СБРОС"};
 int* temperatureSettings[]={&airTarget,&waterTarget,&airTrim,&waterTrim};
 int* regSettings[]={&priorityWater,&airBand,&waterBand,&intervalSec};
 int* limitSettings[]={&fminPct,&fmaxPct,&pminPct,&pmaxPct};
@@ -30,8 +30,8 @@ byte itemCount(){
   switch(page){
     case MENU:return sizeof menuPages;
     case REG:return 6;
-    case PROTECT:case SENS:case DISPLAY_PAGE:case SOUND:case SERVICE:return 3;
-    case SYSTEM:return 2;
+    case PROTECT:case SENS:case SOUND:case SERVICE:return 3;
+    case DISPLAY_PAGE:case SYSTEM:return 2;
     default:return 4;
   }
 }
@@ -102,7 +102,6 @@ bool pageAction(uint32_t t){
   if(page==REG&&cursor>=4){openSubpage(cursor==4?LIMITS:TABLE);return true;}
   if(page==PROTECT&&cursor==2){openSubpage(SENS);return true;}
   if(page==SERVICE&&cursor==1){openSubpage(SENS);return true;}
-  if(page==DISPLAY_PAGE&&cursor==2){info(UI("ПОДСВЕТКА БЕЗ УПРАВЛ."));return true;}
   if((page==SOUND||page==SERVICE)&&cursor==2){buzzer::play(buzzer::Check,t);return true;}
   if(page==SYSTEM&&cursor==0)return true;
   if(running()&&page!=DISPLAY_PAGE&&page!=SOUND){
@@ -281,7 +280,7 @@ void render(uint32_t t){
     if(row==2)format(s,sizeof s,UI("ИМИТАЦИЯ %lu С"),(unsigned long)totals.virtualRun);
     if(row==3)format(s,sizeof s,UI("МОДЕЛЬ %lu С"),(unsigned long)totals.modelRun);
     if(row==4){
-      if(external::runningKnown(t)||totals.confirmed)format(s,sizeof s,UI("ПОДТВ. %lu С"),(unsigned long)totals.confirmed);
+      if(totals.confirmed)format(s,sizeof s,UI("АРХИВ ПОДТВ. %lu С"),(unsigned long)totals.confirmed);
       else copyText(s,UI("ОБОРУД. НЕТ ДАННЫХ"));
     }
     if(row==5)format(s,sizeof s,UI("П %lu / С %lu / А %lu"),(unsigned long)totals.starts,(unsigned long)totals.stops,(unsigned long)totals.faults);
@@ -336,17 +335,11 @@ void render(uint32_t t){
       if(value)v=selected&&editing?edit:getValue(i);
       if(!value)strcpy(s,labels[i]);
       else if(page==REG&&i==0)format(s,sizeof s,UI("%s / %s"),labels[i],v?"АНТИФРИЗ":"ВОЗДУХ");
+      else if(page==SOUND&&i==0)copyText(s,v==1?UI("ЗУММЕР / АКТИВНЫЙ"):v==2?UI("ЗУММЕР / ПАССИВНЫЙ"):UI("ЗУММЕР / ВЫКЛ"));
       else if(page==PROTECT&&(i==0?v==0:v<0))format(s,sizeof s,UI("%s / НЕ ЗАДАНО"),labels[i]);
       else format(s,sizeof s,UI("%s / %d"),labels[i],v);
     }
-    if(page==SERVICE&&row==4){
-      switch(external::status(t)){
-        case external::Status::Absent:copyText(s,UI("АВТОМАТИКА НЕТ СВЯЗИ"));break;
-        case external::Status::Permitted:copyText(s,UI("РАЗРЕШЕНИЕ ВХОДА"));break;
-        case external::Status::Blocked:copyText(s,UI("ВНЕШНЯЯ БЛОКИРОВКА"));break;
-        case external::Status::Stale:copyText(s,UI("ДАННЫЕ УСТАРЕЛИ"));break;
-      }
-    }
+    if(page==SERVICE&&row==4)copyText(s,UI("АВТОМАТИКА АВТОНОМНА"));
     if(page==SENS&&row>=4&&row<=6){
       if(row==4)format(s,sizeof s,UI("ВОЗДУХ %s"),a);
       if(row==5)format(s,sizeof s,UI("АНТИФРИЗ %s"),k);

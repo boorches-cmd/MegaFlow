@@ -8,9 +8,20 @@ using std::max;
 using byte=uint8_t;
 int pin[80]; uint32_t clockMs;
 enum{LOW,HIGH,INPUT,OUTPUT,INPUT_PULLUP,WDTO_1S};
-void pinMode(int p,int m){if(m==INPUT_PULLUP)pin[p]=1;}
-void digitalWrite(int p,int v){assert(!v || !(p==39 || (p>=5&&p<=8) || (p>=22&&p<=25)));pin[p]=v;}
-void analogWrite(int p,int v){assert(!v || !(p==39 || (p>=5&&p<=8) || (p>=22&&p<=25)));pin[p]=v;}
+int direction[80];
+bool lowBeforeOutput[80];
+bool powerOutput(int p){return p==39||(p>=5&&p<=8)||(p>=22&&p<=25);}
+void pinMode(int p,int m){
+  if(m==OUTPUT&&(powerOutput(p)||p==44))assert(lowBeforeOutput[p]&&pin[p]==LOW);
+  if(m==INPUT_PULLUP)pin[p]=HIGH;
+  direction[p]=m;
+}
+void digitalWrite(int p,int v){
+  assert(!v||!powerOutput(p));
+  lowBeforeOutput[p]=v==LOW;
+  pin[p]=v;
+}
+void analogWrite(int p,int v){assert(!v||!powerOutput(p));pin[p]=v;}
 int digitalRead(int p){return pin[p];}
 void wdt_enable(int){}
 void wdt_reset(){}

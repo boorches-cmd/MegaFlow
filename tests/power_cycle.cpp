@@ -1,0 +1,34 @@
+#include "Board.h"
+
+void tick(uint32_t elapsed){
+  clockMs+=elapsed;
+  lastK=lastAir=clockMs;kRead=true;
+  protection(clockMs);controls(clockMs);advance(clockMs);
+}
+void checkOutputs(){
+  for(byte p:outs)assert(pin[p]==LOW&&direction[p]==OUTPUT&&lowBeforeOutput[p]);
+}
+int main(){
+  setup();checkOutputs();
+  mode=MAN;manualF=35;cutoff=80;coolant4=180;air10=200;
+  config::service(0);config::service(30000);
+  while(config::step)config::service(30000);
+  tick(50);pin[30]=LOW;tick(1);tick(30);
+  assert(running());tick(80);assert(fan>0);checkOutputs();
+
+  // Keep EEPROM and the held PUSK, as after an independent power cut.
+  for(byte p:outs){direction[p]=INPUT;pin[p]=LOW;lowBeforeOutput[p]=false;}
+  setup();pin[30]=LOW;tick(1);tick(100);
+  assert(manualF==35&&cutoff==80&&!running()&&!fan&&!pump&&!stage);
+  checkOutputs();
+  pin[30]=HIGH;tick(1);tick(30);
+  pin[30]=LOW;tick(1);tick(30);
+  assert(running());checkOutputs();
+  pin[30]=HIGH;pin[31]=LOW;tick(1);
+  assert(!running());checkOutputs();
+
+  // A persisted Arduino alarm still wins over restored settings.
+  pin[31]=HIGH;trip(2);setup();tick(100);
+  assert(alarm==2&&!running());checkOutputs();
+  puts("RU8.1 output initialization, power cycle and manual restart OK");
+}

@@ -152,7 +152,7 @@ void labels(byte id,uint32_t t){
   int kk=demo?testK*4:enabled[1]&&validK(t)?waterValue():INT16_MIN;
   byte rn=mode==MAN?rankNow():stage;
   switch(id){
-    case 0:field(id,201,7,67,19,"РУ8.0",0,0x87ff,0x224c);break;
+    case 0:field(id,201,7,67,19,"РУ8.1",0,0x87ff,0x224c);break;
     case 1:format(s,60,UI("СТУП. %d / 6"),rn);field(id,272,6,76,21,s,0,WH,NAV);break;
     case 2:field(id,354,6,114,21,demo?"МОДЕЛЬ":calc?"АВТО":"РУЧНОЙ",0,WH,0x034c);break;
     case 3:temperature(s,kk,4);field(id,221,68,124,39,s,kk>=400?2:3,RED,ICE);break;

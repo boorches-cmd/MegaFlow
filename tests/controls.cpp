@@ -18,7 +18,7 @@ int main(){
   tick(60000);assert(page==HOME);
   click(29);assert(page==GRAPHS);click(31);assert(page==HOME);
   mode=AUTO_VIEW;turn(26,27);turn(28,32);assert(airTarget==23&&waterTarget==61);
-  if(ENC1_BUTTON>=0){click(43);assert(editing);click(43);assert(mode==MAN);}
+  click(43);assert(editing);click(43);assert(mode==MAN);
   click(38);
   for(int i=0;i<9;i++)click(41);
   click(42);assert(page==SYSTEM);

@@ -38,10 +38,8 @@ void tally(uint32_t now){
   if(activity==1)counts.virtualRun+=seconds;
   if(activity==2)counts.modelRun+=seconds;
   if(activity)session+=seconds;
-  // Count only fresh, positively confirmed feedback. A stalled poll or lost
-  // transport cannot turn an old sample into new equipment runtime.
-  bool confirmed=seconds==1&&external::runningKnown(now)&&external::feedback;
-  if(confirmed)++counts.confirmed;
+  // Confirmed remains in the legacy EEPROM layout. This wiring has no
+  // feedback input, so no time can be added to that historical counter.
   if(seconds>=25UL*3600){memset(recent,0,sizeof recent);current=hours=0;seconds=24UL*3600;}
   while(seconds){
     Bucket& bucket=recent[current];
@@ -49,7 +47,6 @@ void tally(uint32_t now){
     bucket.total+=part;
     if(activity==1)bucket.virtualRun+=part;
     if(activity==2)bucket.modelRun+=part;
-    if(confirmed)bucket.confirmed+=part;
     seconds-=part;
     if(bucket.total==3600){
       current=(current+1)%25;recent[current]=Bucket{};

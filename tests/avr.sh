@@ -30,9 +30,11 @@ build_variant(){
 build_variant USB 0
 build_variant ILI9488 9488
 build_variant ST7796S 7796
-build_variant Optional 9488 -DBUZZER_PIN=44 -DENC1_BUTTON=43
-# Timer2/COMPA belongs only to the optional passive buzzer profile.
-avr-nm "$build/Optional.elf" >"$build/optional-symbols.txt"
-awk '$2 == "T" && $3 == "__vector_13" {found=1} END {exit !found}' "$build/optional-symbols.txt"
-avr-nm "$build/ILI9488.elf" >"$build/stock-symbols.txt"
-awk '$2 == "T" && $3 == "__vector_13" {found=1} END {exit found}' "$build/stock-symbols.txt"
+# Arduino Tone must claim Timer2 COMPA in all profiles. Timer0 overflow
+# must remain linked for millis()/micros().
+for variant in USB ILI9488 ST7796S; do
+  avr-nm "$build/$variant.elf" >"$build/$variant.symbols"
+  awk '$2 == "T" && $3 == "__vector_13" {tone=1}
+       $2 == "T" && $3 == "__vector_23" {clock=1}
+       END {exit !(tone && clock)}' "$build/$variant.symbols"
+done
