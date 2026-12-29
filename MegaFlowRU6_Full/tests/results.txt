@@ -1,0 +1,10 @@
+PASS C++17 • test6.cpp
+7796-ST7796S
+   text	   data	    bss	    dec	    hex	filename
+  68594	   2254	   1718	  72566	  11b76	app.elf
+0-USB
+   text	   data	    bss	    dec	    hex	filename
+  13376	   2076	    295	  15747	   3d83	app.elf
+9488-ILI9488
+   text	   data	    bss	    dec	    hex	filename
+  68642	   2254	   1718	  72614	  11ba6	app.elf
