@@ -5,7 +5,7 @@
 #endif
 
 namespace storage {
-constexpr int settingsEnd=160, alarmBase=160, statsBase=192, journalBase=960, end=4096;
+constexpr int settingsEnd=160, alarmBase=160, statsBase=192, faultBase=933, journalBase=960, end=4096;
 constexpr byte marker=0xa7;
 bool ready(){
 #ifdef __AVR__
@@ -25,7 +25,14 @@ template<class Record> uint16_t crc(const Record& record){
 }
 bool newer(uint32_t a,uint32_t b){return a!=b && uint32_t(a-b)<0x80000000UL;}
 
-template<class Record,int base,int count> struct Ring {
+// Treat erased EEPROM and EEPROM initialized to zero as blank.
+bool blank(int begin,int end){
+  byte fill=EEPROM.read(begin);
+  if(fill!=0 && fill!=0xff)return false;
+  for(int p=begin+1;p<end;p++)if(EEPROM.read(p)!=fill)return false;
+  return true;
+}
+template<class Record,int base,int count,byte writing=0> struct Ring {
   static_assert(base+count*sizeof(Record)<=end,"EEPROM bounds");
   int head=-1;
   uint32_t seq=0;
@@ -55,7 +62,7 @@ template<class Record,int base,int count> struct Ring {
   void service(){
     if(!step || !ready())return;
     int slot=(head+1)%count, addr=address(slot);
-    if(step==1)EEPROM.update(addr,0);
+    if(step==1)EEPROM.update(addr,writing);
     else if(step<=sizeof pending){
       byte offset=step-1;
       EEPROM.update(addr+offset,reinterpret_cast<const byte*>(&pending)[offset]);
@@ -67,11 +74,6 @@ template<class Record,int base,int count> struct Ring {
       step=0;return;
     }
     ++step;
-  }
-  bool commit(Record record){
-    start(record);
-    while(step)service();
-    return !failed;
   }
 };
 }

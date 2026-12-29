@@ -3,6 +3,7 @@
 const byte AIR=33, IR=34, KCLK=35, KCS=36, KSO=37;
 uint32_t lastK=0,lastAir=0;
 bool kRead=false;
+byte kFrameFlags=0;
 int humidity=-1;
 int air10=-1, coolant4=-1, irRaw=0, irLevel=0;
 void sensorsBegin(){
@@ -18,7 +19,8 @@ int readK(){
     u=(u<<1)|digitalRead(KSO);digitalWrite(KCLK,LOW);delayMicroseconds(2);
   }
   digitalWrite(KCS,HIGH);
-  return (u&0x8006)?-1:int(u>>3);
+  kFrameFlags=byte((u&0x8000?4:0)|(u&6)>>1);
+  return kFrameFlags?-1:int(u>>3);
 }
 int lengthUs(byte level){
   uint32_t t=micros();

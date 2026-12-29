@@ -6,7 +6,7 @@ struct __attribute__((packed)) Record {
   uint16_t crc;
 };
 constexpr int slots=19;
-static_assert(storage::statsBase+slots*sizeof(Record)<=storage::journalBase,"Statistics overlaps journal");
+static_assert(storage::statsBase+slots*sizeof(Record)<=storage::faultBase,"Statistics overlaps journal");
 storage::Ring<Record,storage::statsBase,slots> store;
 Record counts{};
 struct Bucket {
@@ -24,11 +24,7 @@ void begin(uint32_t now){
   memset(recent,0,sizeof recent);current=hours=activity=0;
   since=now;checkpoint=counts.total;session=0;
   dirty=resetPending=memoryError=false;
-  if(!valid){
-    for(int p=storage::statsBase;p<store.address(slots);p++){
-      if(EEPROM.read(p)!=0xff){memoryError=true;break;}
-    }
-  }
+  if(!valid)memoryError=!storage::blank(storage::statsBase,store.address(slots));
 }
 void tally(uint32_t now){
   uint32_t seconds=(now-since)/1000UL;

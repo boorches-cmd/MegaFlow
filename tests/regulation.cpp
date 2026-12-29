@@ -6,6 +6,7 @@ void cycle(){
   protection(clockMs);
   controls(clockMs);
   advance(clockMs);
+  serviceRetainedAlarm(clockMs);
   config::service(clockMs);
   for(byte p:outs)assert(!pin[p]);
 }
@@ -15,16 +16,16 @@ void tick(int n){
 void click(int p){
   pin[p]=0;tick(40);pin[p]=1;tick(40);
 }
+void turn(int a,int b){pin[a]=0;tick(1);pin[b]=0;tick(1);pin[a]=1;tick(1);pin[b]=1;tick(1);}
 void settingsMenu(){
-  click(38);
-  click(41);
-  click(42);assert(page==REG);
-  click(42);click(40);click(42);assert(priorityWater==1);
-  click(41);click(42);click(40);click(42);assert(airBand==2);
-  click(41);click(42);click(40);click(42);assert(waterBand==3);
-  click(41);click(42);click(41);click(42);assert(intervalSec==4);
-  click(38);for(int i=0;i<3;i++)click(40);click(42);assert(page==SERVICE);
-  click(42);assert(mode==DEMO&&page==HOME);
+  click(38);turn(26,27);click(43);assert(page==REG);
+  click(43);turn(28,32);click(29);assert(priorityWater==1);
+  turn(26,27);click(43);turn(28,32);click(29);assert(airBand==2);
+  turn(26,27);click(43);turn(28,32);click(29);assert(waterBand==3);
+  turn(26,27);click(43);turn(32,28);click(29);assert(intervalSec==4);
+  click(38);for(int i=0;i<3;i++)turn(27,26);
+  click(43);assert(page==SERVICE);
+  click(43);assert(mode==DEMO&&page==HOME);
 }
 void temperatureCurve(){
   priorityWater=0; airBand=2; waterBand=3; intervalSec=4;
@@ -56,22 +57,23 @@ void transfers(){
   click(30);tick(3000);
   assert(fan==25&&pump==20&&running());
   uint32_t started=began,turnAt=clockMs;
-  click(42);assert(mode==MAN);
+  click(43);assert(mode==MAN);
   click(42);assert(mode==AUTO_VIEW&&running()&&fan==25&&pump==20&&began==started);
   tick(100);assert(fan==25&&pump==20&&watching);
   tick(4200);assert(clockMs>turnAt&&stage>=1&&!autoHandoff);
   int f=fan,p=pump;
-  click(42);click(42);assert(mode==MAN&&running()&&fan==f&&pump==p&&began==started);
+  click(43);click(42);assert(mode==MAN&&running()&&fan==f&&pump==p&&began==started);
   tick(200);assert(fan==f&&pump==p&&!watching);
   irLevel=1;tick(1);assert(!alarm&&running()&&fan==f&&pump==p);
-  click(42);click(42);assert(mode==MAN&&running()); // Live return to auto needs IR.
+  click(43);click(42);assert(mode==MAN&&running()); // Live return to auto needs IR.
   air10=-1;tick(1);assert(alarm==4&&!running()&&!fan&&!pump);
   air10=180;tick(20);pin[31]=0;tick(2001);pin[31]=1;tick(50);assert(!alarm);
   mode=AUTO_VIEW;priorityWater=1;air10=180;irLevel=0;tick(510);
   click(30);assert(running());
   // Even with water priority, the existing air-data interlock stays active.
   air10=-1;tick(1);assert(alarm==4&&!fan&&!pump);
-  alarm=0;stopRun();air10=180;irLevel=1;tick(10);irLevel=0;tick(510);
+  tick(50);pin[31]=0;tick(2050);pin[31]=1;tick(50);
+  air10=180;irLevel=1;tick(10);irLevel=0;tick(510);
   click(30);coolant4=320;tick(1);assert(alarm==2&&!fan&&!pump);
   priorityWater=0;irLevel=1;
   coolant4=180;tick(50);pin[31]=0;tick(2001);pin[31]=1;tick(50);

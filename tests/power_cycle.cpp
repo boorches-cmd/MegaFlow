@@ -35,7 +35,7 @@ int main(){
   assert(!running());checkOutputs();
 
   // A persisted Arduino alarm still wins over restored settings.
-  pin[31]=HIGH;trip(2);setup();tick(100);
+  pin[31]=HIGH;trip(2);while(serviceRetainedAlarm(clockMs)){} setup();tick(100);
   assert(alarm==2&&!running());checkOutputs();
   puts("RU8.2 watchdog calls, output initialization and manual restart OK");
 }

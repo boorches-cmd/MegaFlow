@@ -1,4 +1,4 @@
-// Mega 2560. Предварительная сборка RU8.3-rc2. Насос и вентилятор отключены при запуске.
+// Mega 2560. RU8.4. Силовые команды выключены при включении контроллера.
 #include <Arduino.h>
 #include <avr/wdt.h>
 #include "ResetCause.h"
@@ -9,10 +9,11 @@
 int nightMode=0;
 #include "Buzzer.h"
 int airTrim=0,waterTrim=0,animations=1;
-int airTarget=22,waterTarget=60,cutoff=0,polarity=-1;
+int airTarget=22,waterTarget=60,cutoff=100,polarity=-1;
 int fminPct=10,fmaxPct=90,pminPct=10,pmaxPct=90;
 #include "Stages.h"
 bool enabled[3]={true,true,true};
+bool externalFlame=false;
 const byte HOME=0, MENU=1, TEMPS=2, LIMITS=3, SENS=4, TABLE=5, REG=6, SERVICE=7, JOURNAL=8, GRAPHS=9, STATS=10, PROTECT=11, DISPLAY_PAGE=12, SOUND=13, SYSTEM=14;
 const byte MAN=0,AUTO_VIEW=1,DEMO=2;
 byte mode=MAN,page=HOME,cursor=0,alarm=0;
@@ -31,16 +32,15 @@ int manualPumpGoal(){return inheritedPump?transferPump:manualP;}
 bool dark=false,light=false,proved=false;
 bool resetReady=false,resetting=false;
 uint32_t litAt,resetAt,began,fanAt,pumpAt;
-const byte keys[]={38,40,41,42,30,43,29};
+enum Key : byte { MenuKey, OkKey, StartKey, EncoderOne, EncoderTwo };
+const byte keys[]={38,42,30,43,29};
 constexpr byte stopPin=31;
 bool stopPressed(){return !digitalRead(stopPin);}
 MotorOutput fanOutput={5,6,22,23,0};
 MotorOutput pumpOutput={7,8,24,25,0};
 const byte outs[]={22,23,24,25,5,6,7,8};
 constexpr byte valveRelayPin=39;
-bool valveCloseRequested(){return alarm!=0&&alarm!=5;}
-void applyValveRelay(){digitalWrite(valveRelayPin,valveCloseRequested()?HIGH:LOW);}
-constexpr int minPumpPwm=10,maxPumpPwm=95;
+void applyValveRelay();
 void disableOutputs(){
   pumpOutput.apply(0);
   fanOutput.apply(0);
@@ -56,11 +56,15 @@ int airValue(){return air10+10*airTrim;}
 int waterValue(){return coolant4+4*waterTrim;}
 bool validK(uint32_t t){return kRead&&coolant4>0&&t-lastK<800UL;}
 bool validA(uint32_t t){return air10>=0&&t-lastAir<3500UL;}
-bool critical(){return enabled[1]&&enabled[2];}
+bool critical(){return enabled[1]&&(externalFlame||enabled[2]);}
+int cutoffWater(){return max(coolant4,waterValue());}
 #include "Diagnostics.h"
+bool valveCloseRequested(){return (alarm!=0&&alarm!=5)||diag::latchError;}
+void applyValveRelay(){digitalWrite(valveRelayPin,valveCloseRequested()?HIGH:LOW);}
 #include "Statistics.h"
 #include "History.h"
-void home(){page=HOME;cursor=0;edit=-1;hasNote=false;}
+void cancelDialog();
+void home(){page=HOME;cursor=0;hasNote=false;cancelDialog();}
 void stopRun(){
   disableOutputs();
   if(running()){
@@ -76,88 +80,73 @@ void stopRun(){
 void trip(byte why){
   disableOutputs();
   stats::record(diag::Fault);
-  diag::enqueue(diag::Fault,why);
+  diag::captureFault(why);
   alarm=why;
   applyValveRelay();
-  stopRun();home();manualP=0;
-  if(!diag::persistAlarm(why,byte(cutoff))){alarm=6;applyValveRelay();}
+  stopRun();home();
+  diag::persistAlarm(diag::fault);
   buzzer::clear();buzzer::play(buzzer::Fault,millis());
   resetReady=resetting=false;
 }
 void protection(uint32_t t){
-  bool signal=enabled[2]&&polarity>=0&&irLevel==polarity;
-  if(!signal){dark=enabled[2]&&polarity>=0;light=proved=false;}
+  bool signal=enabled[2]&&!externalFlame&&polarity>=0&&irLevel==polarity;
+  if(!signal){dark=enabled[2]&&!externalFlame&&polarity>=0;light=proved=false;}
   else if(dark){
     if(!light){litAt=t;light=true;}
     proved=t-litAt>=500UL;
   }
   if(running() && mode!=DEMO){
     if(enabled[1] && cutoff && !validK(t))trip(1);
-    else if(enabled[1] && cutoff && max(coolant4,waterValue())>=4*cutoff)trip(2);
-    else if(mode==AUTO_VIEW && watching && !proved)trip(3);
+    else if(enabled[1] && cutoff && cutoffWater()>=4*cutoff)trip(2);
+    else if(mode==AUTO_VIEW && watching && !externalFlame && !proved)trip(3);
     else if((mode==AUTO_VIEW||keepTemperatureChecks)&&(!validA(t)||!validK(t)))trip(4);
   }
-  if(!alarm)return;
-  bool clear=digitalRead(30);
-  bool irClear=!signal||(mode==MAN&&alarm!=3);
-  int limit=diag::faultLimit?diag::faultLimit:cutoff;
-  if(alarm==6)clear=false;
-  // Code 7 is a legacy interlock record. A powered controller can only
-  // acknowledge that record locally. Its actuator pins remain disabled.
-  else if(alarm==5)clear=clear && testK<limit;
-  else if(alarm==4)clear=clear && validA(t) && validK(t) && max(coolant4,waterValue())<4*limit && irClear;
-  else if(alarm!=7)clear=clear&&(!enabled[1]||(validK(t)&&max(coolant4,waterValue())<4*limit))&&irClear;
-  if(!clear){resetReady=resetting=false;return;}
-  if(digitalRead(stopPin)){resetReady=true;resetting=false;return;}
+  if(!alarm&&!diag::latchError)return;
+  if(!stopPressed()){resetReady=true;resetting=false;return;}
   if(!resetReady)return;
   if(!resetting){resetting=true;resetAt=t;}
-  if(t-resetAt>=2000){
-    if(!diag::persistAlarm(0,0)){alarm=6;applyValveRelay();return;}
-    diag::enqueue(diag::Reset,alarm);
-    alarm=0;applyValveRelay();stopRun();home();
-    buzzer::clear();buzzer::play(buzzer::Reset,t);
+  if(t-resetAt>=2000UL && !diag::clearing){
+    resetReady=resetting=false;
+    diag::clearAlarm();
   }
 }
-// Событие только после отпускания и нового нажатия. Зажатая при сбросе кнопка игнорируется.
+// Observe stable press and release. A button held during reset is ignored.
 struct ButtonState {
-  bool raw[sizeof keys],armed[sizeof keys],repeatArmed[2];
-  uint32_t at[sizeof keys],repeatAt[2];
+  bool raw[sizeof keys],stable[sizeof keys],armed[sizeof keys],pressed[sizeof keys],released[sizeof keys];
+  uint32_t at[sizeof keys],downAt[sizeof keys];
 } buttons{};
-bool keyEvent(byte i,uint32_t t){
-  bool down=!digitalRead(keys[i]);
-  if(i==4 && (alarm||page!=HOME||stopPressed())){
-    buttons.armed[i]=false;buttons.raw[i]=down;buttons.at[i]=t;return false;
+void scanKeys(uint32_t t){
+  for(byte i=0;i<sizeof keys;i++){
+    bool down=!digitalRead(keys[i]);
+    buttons.pressed[i]=buttons.released[i]=false;
+    if(buttons.raw[i]!=down){buttons.raw[i]=down;buttons.at[i]=t;}
+    if(i==StartKey&&(alarm||diag::latchError||page!=HOME||stopPressed()))buttons.armed[i]=false;
+    if(t-buttons.at[i]<30)continue;
+    if(!down&&i==StartKey&&(alarm||diag::latchError||page!=HOME||stopPressed()))continue;
+    if(buttons.stable[i]!=down){
+      buttons.stable[i]=down;
+      if(down){buttons.pressed[i]=buttons.armed[i];buttons.downAt[i]=t;buttons.armed[i]=false;}
+      else{buttons.released[i]=true;buttons.armed[i]=true;}
+    }else if(!down)buttons.armed[i]=true;
   }
-  if(buttons.raw[i]!=down){buttons.raw[i]=down;buttons.at[i]=t;}
-  if(t-buttons.at[i]<30)return false;
-  if(!down){buttons.armed[i]=true;if(i==1||i==2)buttons.repeatArmed[i-1]=false;return false;}
-  bool repeat=(i==1||i==2)&&page!=HOME&&!alarm;
-  if(!buttons.armed[i]){
-    if(!repeat||!buttons.repeatArmed[i-1]||int32_t(t-buttons.repeatAt[i-1])<150)return false;
-    buttons.repeatAt[i-1]=t;return true;
-  }
-  buttons.armed[i]=false;
-  if(repeat){buttons.repeatAt[i-1]=t+300UL;buttons.repeatArmed[i-1]=true;}
-  return true;
 }
 void startRun(uint32_t t){
   if(state!=State::Standby||page!=HOME||stopPressed())return;
+  if(config::blocked()||diag::latchError){info(UI("ПАМЯТЬ / ПУСК ЗАПРЕЩЕН"));return;}
   bool waitIR=false;
   if(mode==MAN){
-    if(!enabled[1]&&!manualF){info(UI("НАСОС ЗАБЛОКИРОВАН"));return;}
-    if(!manualF&&!manualP){info(UI("ЗАДАЙТЕ ПРОЦЕНТЫ"));return;}
     if(enabled[1] && !cutoff){info(UI("ЗАДАЙТЕ ОТСЕЧКУ"));return;}
     if(enabled[1] && !validK(t)){trip(1);return;}
-    if(enabled[1] && max(coolant4,waterValue())>=4*cutoff){trip(2);return;}
+    if(enabled[1] && cutoffWater()>=4*cutoff){trip(2);return;}
   }else{
     if(!cutoff||cutoff<=waterTarget){info(UI("ПРОВЕРЬТЕ ОТСЕЧКУ"));return;}
-    if(mode==AUTO_VIEW&&polarity<0){info(UI("ЗАДАЙТЕ ПОЛЯРНОСТЬ"));return;}
+    if(mode==AUTO_VIEW&&!externalFlame&&polarity<0){info(UI("ЗАДАЙТЕ ПОЛЯРНОСТЬ"));return;}
     if(mode==AUTO_VIEW&&(!validA(t)||!validK(t)||!enabled[0]||!critical())){
       info(UI("ПРОВЕРЬТЕ ДАТЧИКИ"));return;
     }
     int k=mode==DEMO?testK*4:waterValue();
-    if(k>=4*cutoff){trip(mode==DEMO?5:2);return;}
-    waitIR=mode==AUTO_VIEW&&!proved;
+    if((mode==DEMO?k:cutoffWater())>=4*cutoff){trip(mode==DEMO?5:2);return;}
+    waitIR=mode==AUTO_VIEW&&!externalFlame&&!proved;
     if(!waitIR)calculate(t,mode==DEMO?testA*10:airValue(),k,true);
   }
   state=waitIR?State::WaitIR:State::Simulating;
@@ -170,13 +159,16 @@ void startRun(uint32_t t){
 }
 bool selectRunMode(int next,uint32_t t){
   if(next==mode)return true;
+  if(next==AUTO_VIEW&&(!enabled[0]||!critical())){
+    info(UI("ПРОВЕРЬТЕ ДАТЧИКИ"));return false;
+  }
   if(!running()){mode=next;diag::enqueue(diag::Mode);return true;}
   if(waiting() || mode==DEMO || next==DEMO){
     info(UI("СНАЧАЛА СТОП"));return false;
   }
   if(next==AUTO_VIEW){
-    if(!enabled[0]||!critical()||!validA(t)||!validK(t)||
-       cutoff<=waterTarget||!proved||polarity<0){
+    if(!validA(t)||!validK(t)||
+       cutoff<=waterTarget||(!externalFlame&&(!proved||polarity<0))){
       info(UI("АВТО НЕДОСТУПЕН"));return false;
     }
     transferFan=fan;transferPump=pump;
@@ -201,7 +193,7 @@ bool selectRunMode(int next,uint32_t t){
 void advance(uint32_t t){
   if(!running())return;
   if(mode!=MAN){
-    if(mode==AUTO_VIEW&&polarity<0){info(UI("ЗАДАЙТЕ ПОЛЯРНОСТЬ"));return;}
+    if(mode==AUTO_VIEW&&!externalFlame&&polarity<0){info(UI("ЗАДАЙТЕ ПОЛЯРНОСТЬ"));return;}
     int k=mode==DEMO?testK*4:waterValue();
     if(k>=cutoff*4){trip(mode==DEMO?5:2);return;}
     if(waiting()){
@@ -233,30 +225,30 @@ void advance(uint32_t t){
   }
   if(!goalF)fan=0;
   else if(t-fanAt>=80){fanAt=t;fan+=constrain(goalF-fan,-2,2);}
-  if(!goalF&&!goalP&&!(inheritedFan&&inheritedPump))stopRun();
 }
 // Apply the physical envelope only after calculating and checking conditions.
 void applyPowerOutputs(uint32_t now){
   if(stopPressed()&&running()){stopRun();home();return;}
-  if(alarm||state!=State::Simulating||(mode!=MAN&&mode!=AUTO_VIEW)){
+  if(alarm||diag::latchError||state!=State::Simulating||(mode!=MAN&&mode!=AUTO_VIEW)){
     disableOutputs();return;
   }
   if(enabled[1]){
     if(!cutoff){stopRun();return;}
     if(!validK(now)){trip(1);return;}
-    if(max(coolant4,waterValue())>=4*cutoff){trip(2);return;}
+    if(cutoffWater()>=4*cutoff){trip(2);return;}
   }
   if(mode==AUTO_VIEW){
     if(!critical()||cutoff<=waterTarget){stopRun();return;}
-    if(!proved){trip(3);return;}
+    if(!externalFlame&&!proved){trip(3);return;}
   }
   if((mode==AUTO_VIEW||keepTemperatureChecks)&&(!enabled[0]||!validA(now))){trip(4);return;}
   // The simulated 60% startup value must not exceed the selected target
   // on the real pump. Zero always means off, outside the working envelope.
   int demand=mode==MAN?min(pump,manualPumpGoal()):pump;
-  int appliedPump=enabled[1]&&demand>0?constrain(demand,minPumpPwm,maxPumpPwm):0;
+  // Keep the approved physical envelope in addition to the configured limits.
+  int appliedPump=enabled[1]&&demand>0?constrain(demand,max(10,pminPct),min(95,pmaxPct)):0;
   if(!appliedPump)pumpOutput.apply(0);
-  fanOutput.apply(byte(constrain(fan,0,100)));
+  fanOutput.apply(fan>0?byte(constrain(fan,fminPct,fmaxPct)):0);
   if(appliedPump)pumpOutput.apply(byte(appliedPump));
 }
 #include "Menu.h"
@@ -274,7 +266,7 @@ void setup(){
   for(byte p:otherInputs)pinMode(p,INPUT_PULLUP);
   Serial.begin(115200);sensorsBegin();lcd::init();
   buttons=ButtonState{};
-  state=State::SelfTest;home();editing=false;
+  state=State::SelfTest;home();cancelDialog();
   dark=light=proved=resetReady=resetting=false;
   config::load();
   pinMode(IR,polarity==1?INPUT:INPUT_PULLUP);
@@ -282,6 +274,16 @@ void setup(){
   diag::loadJournal();
   stopRun();
   wdt_enable(WDTO_1S);
+}
+bool serviceRetainedAlarm(uint32_t now){
+  bool writing=diag::latch.step;
+  diag::serviceAlarm();
+  if(writing&&!diag::latch.step)applyValveRelay();
+  if(diag::resetComplete){
+    diag::resetComplete=false;stopRun();home();
+    buzzer::clear();buzzer::play(buzzer::Reset,now);
+  }
+  return writing;
 }
 void loop(){
   wdt_reset();telemetry::trackLoop(micros());
@@ -293,10 +295,12 @@ void loop(){
   if(stopPressed()&&running()){stopRun();home();editing=false;}
   advance(t);applyPowerOutputs(millis());stats::sampleState();
   history::service(t);
-  static bool storageTurn=false;
-  storageTurn=!storageTurn;
-  if(storageTurn&&storage::ready())config::service(t);
-  diag::service(t);stats::service();
-  if(!storageTurn&&storage::ready())config::service(t);
+  if(!serviceRetainedAlarm(t)){
+    static bool storageTurn=false;
+    storageTurn=!storageTurn;
+    if(storageTurn&&storage::ready())config::service(t);
+    diag::service(t);stats::service();
+    if(!storageTurn&&storage::ready())config::service(t);
+  }
   telemetry::timing(t);telemetry::service(t);render(t);
 }

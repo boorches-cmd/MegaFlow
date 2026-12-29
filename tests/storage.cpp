@@ -45,7 +45,7 @@ void migration(){
 }
 int main(){
   setup();
-  assert(hasNote && active==-1 && equal(capture(),defaults));
+  assert(!blocked() && active==-1 && equal(capture(),defaults));
   uint32_t t=0xfffff000;
   service(t);mode=DEMO;service(t);
   t+=29000;cutoff=80;manualF=25;manualP=10;polarity=1;service(t);
@@ -75,7 +75,7 @@ int main(){
     EEPROM=both;EEPROM.bytes[i]^=1;hasNote=false;load();
     assert(equal(capture(),first)&&hasNote);
   }
-  EEPROM.bytes[slotStart+5]^=1;load();assert(active==-1 && equal(capture(),defaults));
+  EEPROM.bytes[slotStart+5]^=1;load();assert(active==-1 && blocked() && equal(capture(),defaults));
   EEPROM=both;
   Record r;assert(readSlot(1,r));
   r.values.selected=255;r.crc=checksum(r);memcpy(EEPROM.bytes+slotStart+sizeof(Record),&r,sizeof r);
@@ -90,5 +90,23 @@ int main(){
   service(t+60000);assert(!step);service(t+60001);finishWrite(t+60001);
   load();assert(airTarget==second.air+2);
   migration();
+  for(byte value:{0,255}){
+    EEPROM=MockEEPROM{};memset(EEPROM.bytes,value,sizeof EEPROM.bytes);
+    setup();assert(!blocked()&&!alarm&&!diag::latchError&&!stats::memoryError&&!diag::journalError);
+    assert(waterTarget==60&&cutoff==100);
+  }
+  EEPROM=both;
+  EEPROM.bytes[slotStart+5]^=1;
+  EEPROM.bytes[slotStart+sizeof(Record)+5]^=1;
+  setup();assert(blocked());
+  clockMs=300;manualF=25;coolant4=180;lastK=clockMs;kRead=true;
+  startRun(clockMs);assert(!running());
+  restoreDefaults();
+  EEPROM.broken=true;
+  service(clockMs);finishWrite(clockMs);
+  assert(blocked()&&failed);
+  EEPROM.broken=false;
+  restoreDefaults();service(clockMs);finishWrite(clockMs);
+  assert(!blocked());setup();assert(!blocked()&&cutoff==100&&waterTarget==60);
   puts("RU7 EEPROM regression OK");
 }

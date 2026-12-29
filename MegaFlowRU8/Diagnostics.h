@@ -18,12 +18,22 @@ const char* eventText(byte code){
     default:return "НЕТ ЗАПИСЕЙ";
   }
 }
-struct __attribute__((packed)) Alarm {
+struct __attribute__((packed)) LegacyAlarm {
   byte mark;
   uint32_t seq;
   byte code,limit;
   uint16_t crc;
 };
+struct __attribute__((packed)) Alarm {
+  byte mark;
+  uint32_t seq;
+  int16_t air,water;
+  byte detail,limit;
+  uint16_t crc;
+};
+constexpr byte reason(byte detail){return detail&7;}
+constexpr byte faultFormat=128;
+bool knownAlarm(byte code){return code<=5||code==7;}
 struct __attribute__((packed)) Entry {
   byte mark;
   uint32_t seq,total,uptime;
@@ -32,54 +42,108 @@ struct __attribute__((packed)) Entry {
   uint16_t crc;
 };
 constexpr int capacity=(storage::end-storage::journalBase)/sizeof(Entry);
-static_assert(storage::alarmBase+2*sizeof(Alarm)<=storage::statsBase,"Alarm overlaps statistics");
-storage::Ring<Alarm,storage::alarmBase,2> latch;
+static_assert(storage::alarmBase+2*sizeof(LegacyAlarm)<=storage::statsBase,"Legacy alarm overlaps statistics");
+static_assert(storage::faultBase+2*sizeof(Alarm)<=storage::journalBase,"Alarm overlaps journal");
+static_assert(sizeof(Entry)==23,"Keep legacy journal layout");
+storage::Ring<Alarm,storage::faultBase,2,0x5a> latch;
 storage::Ring<Entry,storage::journalBase,capacity> journal;
+Alarm fault{};
 Entry queue[6];
-byte next=0,size=0,faultLimit=0;
-bool journalError=false;
+byte next=0,size=0;
+bool journalError=false,latchError=false,clearing=false,resetComplete=false;
 uint32_t clearedAt=0;
 bool cleared=false;
 uint32_t bootSeconds=0,totalSeconds=0,lastSecond=0;
 bool airBad=false,waterBad=false;
+int16_t snapshotAir(uint32_t now){
+  return mode==DEMO?testA*10:enabled[0]&&validA(now)?airValue():INT16_MIN;
+}
+int16_t snapshotWater(uint32_t now){
+  return mode==DEMO?testK*4:enabled[1]&&validK(now)?waterValue():INT16_MIN;
+}
 void enqueue(byte code,byte detail=0){
-  if(size==sizeof(queue)/sizeof(queue[0])){journalError=true;return;}
+  if(size==sizeof(queue)/sizeof(queue[0])){
+    journalError=true;
+    if(code!=Fault)return;
+    --size;
+  }
   uint32_t now=millis();
-  int16_t a=mode==DEMO?testA*10:enabled[0]&&validA(now)?airValue():INT16_MIN;
-  int16_t k=mode==DEMO?testK*4:enabled[1]&&validK(now)?waterValue():INT16_MIN;
-  queue[(next+size)%6]={0,0,totalSeconds,bootSeconds,a,k,code,detail,mode,byte(stage)};
+  Entry entry={0,0,totalSeconds,bootSeconds,snapshotAir(now),snapshotWater(now),
+               code,detail,mode,byte(stage)};
+  if(code==Fault){
+    entry.air=fault.air;entry.water=fault.water;entry.detail=fault.detail;
+    entry.mode=faultFormat|byte(stage<<2)|mode;
+    entry.stage=fault.limit;
+  }
+  queue[(next+size)%6]=entry;
   ++size;
 }
-bool persistAlarm(byte code,byte limit){
-  if(!latch.commit({0,0,code,limit,0}))return false;
-  faultLimit=limit;
-  return true;
+void captureFault(byte why){
+  uint32_t now=millis();
+  byte detail=why;
+  if(why==1){
+    byte status=!kRead||now-lastK>=800UL?1:kFrameFlags&2?2:kFrameFlags?3:4;
+    detail|=byte(status<<3);
+  }else if(why==3)detail|=32|byte((irLevel!=0)<<3)|byte((polarity==1)<<4);
+  fault={0,0,snapshotAir(now),why==2?int16_t(cutoffWater()):snapshotWater(now),
+         detail,byte(why==2||why==5?cutoff:0),0};
+  enqueue(Fault,why);
+}
+void persistAlarm(const Alarm& record){latch.start(record);}
+template<class Ring> bool invalidSlot(const Ring& ring,int slot){
+  decltype(ring.pending) record;
+  return !ring.read(slot,record)&&!storage::blank(ring.address(slot),ring.address(slot+1));
 }
 void restoreAlarm(){
-  Alarm saved{};
-  bool hasAlarm=latch.load(saved);
-  alarm=hasAlarm?saved.code:0;
-  faultLimit=hasAlarm?saved.limit:0;
-  for(int slot=0;slot<2;slot++){
-    Alarm check;
-    if(!latch.read(slot,check)){
-      for(byte i=0;i<sizeof check;i++)if(EEPROM.read(latch.address(slot)+i)!=0xff)alarm=6;
-    }
+  fault={0,0,INT16_MIN,INT16_MIN,0,0,0};
+  alarm=0;
+  clearing=resetComplete=false;
+  bool found=latch.load(fault);
+  latchError=invalidSlot(latch,0)||invalidSlot(latch,1);
+  if(found){
+    alarm=reason(fault.detail);
+    if(!knownAlarm(alarm)){alarm=0;latchError=true;}
+    return;
   }
-  if(alarm>7 || (alarm==5&&!faultLimit))alarm=6;
-  if(alarm==5)testK=max(testK,int(faultLimit));
+  storage::Ring<LegacyAlarm,storage::alarmBase,2> legacy;
+  LegacyAlarm saved{};
+  if(legacy.load(saved)){
+    if(knownAlarm(saved.code)){
+      alarm=fault.detail=saved.code;
+      fault.limit=saved.code==2||saved.code==5?saved.limit:0;
+    }else latchError=true;
+  }
+  latchError|=invalidSlot(legacy,0)||invalidSlot(legacy,1);
+}
+void clearAlarm(){
+  clearing=true;
+  if(!latch.step)persistAlarm({0,0,INT16_MIN,INT16_MIN,0,0,0});
+}
+void serviceAlarm(){
+  if(!latch.step)return;
+  latch.service();
+  if(latch.step)return;
+  if(latch.failed){latchError=true;clearing=false;return;}
+  if(!clearing)return;
+  if(reason(latch.pending.detail)||invalidSlot(latch,0)||invalidSlot(latch,1)){
+    persistAlarm({0,0,INT16_MIN,INT16_MIN,0,0,0});
+    return;
+  }
+  enqueue(Reset,alarm);
+  alarm=0;latchError=clearing=false;resetComplete=true;
 }
 void loadJournal(){
   Entry last;
   journal.load(last);
-  cleared=false;
+  cleared=false;journalError=false;
   for(int slot=0;slot<capacity;slot++){
     Entry entry;
+    if(invalidSlot(journal,slot))journalError=true;
     if(journal.read(slot,entry)&&entry.code==Cleared&&(!cleared||storage::newer(entry.seq,clearedAt))){
       clearedAt=entry.seq;cleared=true;
     }
   }
-  next=size=0;journalError=false;
+  next=size=0;
   airBad=waterBad=false;
   bootSeconds=0;lastSecond=millis();
   buzzer::clear();
