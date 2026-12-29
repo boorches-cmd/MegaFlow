@@ -11,7 +11,7 @@ const char* sensors[]={"ВОЗДУХ","АНТИФРИЗ","ИК"};
 const char* screenLabels[]={"НОЧНОЙ РЕЖИМ","АНИМАЦИИ","ЯРКОСТЬ НЕТ ВХОДА"};
 const char* soundLabels[]={"ТИП 0/1/2","ЗВУК КНОПОК","ПРОВЕРИТЬ ЗВУК"};
 const char* serviceLabels[]={"МОДЕЛЬ ВКЛ / ВЫКЛ","ДАТЧИКИ","ПРОВЕРИТЬ ЗВУК"};
-const char* systemLabels[]={"ВЕРСИЯ РУ7.6","ЗАВОДСКОЙ СБРОС"};
+const char* systemLabels[]={"ВЕРСИЯ РУ8.0","ЗАВОДСКОЙ СБРОС"};
 int* temperatureSettings[]={&airTarget,&waterTarget,&airTrim,&waterTrim};
 int* regSettings[]={&priorityWater,&airBand,&waterBand,&intervalSec};
 int* limitSettings[]={&fminPct,&fmaxPct,&pminPct,&pmaxPct};
@@ -22,6 +22,7 @@ bool editing=false;
 byte parentPage=MENU,menuCursor=0,parentCursor=0;
 uint32_t lastUser=0;
 int journalAge=0;
+diag::JournalPreview journalPreview;
 bool dayStats=false;
 #include "GraphView.h"
 
@@ -169,6 +170,7 @@ void controls(uint32_t t){
     graphChannel=(graphChannel+3+b+int(ok))%3;
     return;
   }
+  if(page==JOURNAL)journalPreview.update(journalAge);
   if(page==STATS||page==JOURNAL){
     if(ok){
       if(editing){
@@ -286,16 +288,11 @@ void render(uint32_t t){
     if(row==6)format(s,sizeof s,UI("СЕАНС %lu С"),(unsigned long)(running()?stats::session:0));
     if(row==7)strcpy(s,editing?"ОК / СБРОСИТЬ":"ОК / СБРОС");
   }else if(page==JOURNAL){
-    static diag::Entry entry;
-    static uint32_t generation=UINT32_MAX;
-    static int lastAge=-1;
-    static bool found=false;
-    if(storage::ready()&&(generation!=diag::journal.seq||lastAge!=journalAge)){
-      found=diag::entryAt(journalAge,entry);generation=diag::journal.seq;lastAge=journalAge;
-    }
+    const diag::Entry& entry=journalPreview.entry;
+    bool found=journalPreview.found&&journalPreview.age==journalAge;
     if(row==0)copyText(s,UI("ЖУРНАЛ СОБЫТИЙ"));
     else if(row==7)strcpy(s,editing?"ОК / УДАЛИТЬ ЖУРНАЛ":"ОК / ОЧИСТИТЬ");
-    else if(row==1)strcpy(s,found?diag::eventText(entry.code):"НЕТ ЗАПИСИ");
+    else if(row==1)strcpy(s,found?diag::eventText(entry.code):journalPreview.pending?"ЧТЕНИЕ ЖУРНАЛА":"НЕТ ЗАПИСИ");
     else if(found){
       if(row==2)format(s,sizeof s,UI("%lu / КОД %u"),(unsigned long)entry.seq,entry.detail);
       if(row==3)format(s,sizeof s,UI("ОБЩАЯ %lu С"),(unsigned long)entry.total);
@@ -341,6 +338,14 @@ void render(uint32_t t){
       else if(page==REG&&i==0)format(s,sizeof s,UI("%s / %s"),labels[i],v?"АНТИФРИЗ":"ВОЗДУХ");
       else if(page==PROTECT&&(i==0?v==0:v<0))format(s,sizeof s,UI("%s / НЕ ЗАДАНО"),labels[i]);
       else format(s,sizeof s,UI("%s / %d"),labels[i],v);
+    }
+    if(page==SERVICE&&row==4){
+      switch(external::status(t)){
+        case external::Status::Absent:copyText(s,UI("АВТОМАТИКА НЕТ СВЯЗИ"));break;
+        case external::Status::Permitted:copyText(s,UI("РАЗРЕШЕНИЕ ВХОДА"));break;
+        case external::Status::Blocked:copyText(s,UI("ВНЕШНЯЯ БЛОКИРОВКА"));break;
+        case external::Status::Stale:copyText(s,UI("ДАННЫЕ УСТАРЕЛИ"));break;
+      }
     }
     if(page==SENS&&row>=4&&row<=6){
       if(row==4)format(s,sizeof s,UI("ВОЗДУХ %s"),a);

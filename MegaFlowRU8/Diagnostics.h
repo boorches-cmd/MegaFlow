@@ -94,6 +94,26 @@ bool entryAt(int age,Entry& entry){
   }
   return false;
 }
+struct JournalPreview {
+  Entry entry{};
+  uint32_t generation=0;
+  int age=-1,remaining=0,offset=0;
+  bool found=false,pending=false;
+  void update(int requested){
+    if(age!=requested||generation!=journal.seq){
+      age=requested;generation=journal.seq;remaining=age;offset=0;
+      found=false;pending=journal.head>=0;
+    }
+    if(!pending||!storage::ready())return;
+    for(byte read=0;read<4 && offset<capacity;read++){
+      int slot=(journal.head+capacity-offset++)%capacity;
+      if(!journal.read(slot,entry))continue;
+      if(cleared&&!storage::newer(entry.seq,clearedAt)){pending=false;return;}
+      if(!remaining--){found=true;pending=false;return;}
+    }
+    if(offset==capacity)pending=false;
+  }
+};
 void service(uint32_t now){
   uint32_t seconds=(now-lastSecond)/1000UL;
   bootSeconds+=seconds;lastSecond+=seconds*1000UL;

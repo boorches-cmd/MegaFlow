@@ -15,7 +15,7 @@ int main(){
   page=GRAPHS;
   for(int i=0;i<120;i++)history::add({byte(20+i),byte(140-i),byte(i%7)});
   frames(1600);assert(plot::column==history::points[0]);
-  graphSpan=1;graphChannel=1;frames(400);assert(plot::column==history::points[1]);
+  graphSpan=1;graphChannel=1;frames(520);assert(plot::column==history::points[1]);
   nightMode=1;frames(400);
   for(byte p:menuPages){page=p;frames(320);}
   mode=DEMO;testK=85;trip(5);frames(900);

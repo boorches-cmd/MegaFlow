@@ -23,7 +23,7 @@ avr-gcc-ar rcs "$build/core.a" "${objects[@]}"
 build_variant(){
   local name=$1 panel=$2
   shift 2
-  avr-g++ "${flags[@]}" "${cpp[@]}" -DPANEL="$panel" "$@" -x c++ -c MegaFlowRU7/MegaFlowRU7.ino -o "$build/$name.o"
+  avr-g++ "${flags[@]}" "${cpp[@]}" -DPANEL="$panel" "$@" -x c++ -c MegaFlowRU8/MegaFlowRU8.ino -o "$build/$name.o"
   avr-g++ -mmcu=atmega2560 -Os -flto -fstack-usage -Wl,--gc-sections,-Map,"$build/$name.map" "$build/$name.o" "$build/core.a" -lm -o "$build/$name.elf"
   avr-size "$build/$name.elf"
 }

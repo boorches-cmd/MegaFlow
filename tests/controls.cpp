@@ -29,5 +29,8 @@ int main(){
   coolant4=320;kRead=true;lastK=clockMs;
   startRun(clockMs);
   assert(alarm==2&&!running());
+  telemetry::trackLoop(UINT32_MAX-100);
+  telemetry::trackLoop(200);
+  assert(telemetry::maxLoopGap==301);
   puts("RU7.4 controls and settings OK");
 }

@@ -22,6 +22,12 @@ int main(){
   for(int i=0;i<diag::capacity+4;i++){diag::enqueue(diag::Mode);drain();}
   assert(diag::entryAt(diag::capacity-1,entry)&&entry.code==diag::Mode);
   assert(!diag::entryAt(diag::capacity,entry));
+  diag::JournalPreview preview;
+  preview.update(diag::capacity-1);
+  assert(preview.pending&&preview.offset==4&&!preview.found);
+  for(int i=0;i<diag::capacity/4;i++)preview.update(diag::capacity-1);
+  assert(preview.found&&!preview.pending);
+  assert(diag::entryAt(diag::capacity-1,entry)&&preview.entry.seq==entry.seq);
   diag::enqueue(diag::Cleared);drain();assert(!diag::entryAt(0,entry));
   setup();drain();assert(diag::entryAt(0,entry)&&entry.code==diag::Boot);
   assert(!diag::entryAt(1,entry));

@@ -67,4 +67,4 @@ struct MockSpi {
 int analogRead(int){return 512;}
 uint32_t micros(){static int t;return t++;}
 void delayMicroseconds(int){}
-#include "../MegaFlowRU7/MegaFlowRU7.ino"
+#include "../MegaFlowRU8/MegaFlowRU8.ino"

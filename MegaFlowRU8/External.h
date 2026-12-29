@@ -11,9 +11,14 @@ void begin(){bound=received=permit=feedback=false;receivedAt=0;}
 void report(bool permission,bool confirmedRunning,uint32_t now){
   bound=received=true;permit=permission;feedback=confirmedRunning;receivedAt=now;
 }
+void expire(uint32_t now){
+  // Once stale, the sample stays invalid through later millis() wraps.
+  if(received&&now-receivedAt>=freshnessMs)received=permit=feedback=false;
+}
 Status status(uint32_t now){
+  expire(now);
   if(!bound)return Status::Absent;
-  if(!received||now-receivedAt>=freshnessMs)return Status::Stale;
+  if(!received)return Status::Stale;
   return permit?Status::Permitted:Status::Blocked;
 }
 bool inhibits(uint32_t now){
@@ -21,6 +26,7 @@ bool inhibits(uint32_t now){
   return current==Status::Blocked||current==Status::Stale;
 }
 bool runningKnown(uint32_t now){
-  return received&&now-receivedAt<freshnessMs;
+  expire(now);
+  return received;
 }
 }

@@ -1,4 +1,4 @@
-// Mega 2560. RU7.6. Только надзор и имитация. Все силовые выходы LOW.
+// Mega 2560. RU8.0. Только надзор и имитация. Все силовые выходы LOW.
 #include <Arduino.h>
 #include <avr/wdt.h>
 #include "ResetCause.h"
@@ -60,7 +60,7 @@ void home(){page=HOME;cursor=0;edit=-1;hasNote=false;}
 void stopRun(){
   if(running()){
     stats::record(diag::Stop);
-  diag::enqueue(diag::Stop);
+    diag::enqueue(diag::Stop);
     buzzer::play(buzzer::Stop,millis());
   }
   watching=preview=keepIR=false;
@@ -250,14 +250,17 @@ void setup(){
   wdt_enable(WDTO_1S);
 }
 void loop(){
-  wdt_reset();sample(millis(),enabled);uint32_t t=millis();
+  wdt_reset();telemetry::trackLoop(micros());sample(millis(),enabled);uint32_t t=millis();
   stats::tally(t);
-  protection(t);controls(t);advance(t);stats::sampleState();
+  protection(t);controls(t);
+  // Recheck after UI processing before advancing the virtual request.
+  if(stopPressed()&&running()){stopRun();home();editing=false;}
+  advance(t);stats::sampleState();
   history::service(t);
   static bool storageTurn=false;
   storageTurn=!storageTurn;
   if(storageTurn&&storage::ready())config::service(t);
   diag::service(t);stats::service();
   if(!storageTurn&&storage::ready())config::service(t);
-  telemetry::service(t);render(t);
+  telemetry::timing(t);telemetry::service(t);render(t);
 }
