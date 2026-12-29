@@ -1,12 +1,14 @@
-// Mega 2560. RU7.4. Только надзор и имитация. Все силовые выходы LOW.
+// Mega 2560. RU7.5. Только надзор и имитация. Все силовые выходы LOW.
 #include <Arduino.h>
 #include <avr/wdt.h>
+#include "ResetCause.h"
 #include "Panel.h"
 #include "Sensors.h"
 #include "Drivers.h"
 #include "Text.h"
 int nightMode=0;
 #include "Buzzer.h"
+#include "External.h"
 int airTrim=0,waterTrim=0,animations=1;
 int airTarget=22,waterTarget=60,cutoff=0,polarity=-1;
 int fminPct=10,fmaxPct=90,pminPct=10,pmaxPct=90;
@@ -81,6 +83,10 @@ void protection(uint32_t t){
     if(!light){litAt=t;light=true;}
     proved=t-litAt>=500UL;
   }
+  if(!alarm&&external::inhibits(t)){
+    diag::enqueue(diag::External,byte(external::status(t)));
+    trip(7);
+  }
   if(running() && mode!=DEMO){
     if(enabled[1] && cutoff && !validK(t))trip(1);
     else if(enabled[1] && cutoff && max(coolant4,waterValue())>=4*cutoff)trip(2);
@@ -92,6 +98,7 @@ void protection(uint32_t t){
   bool clear=digitalRead(30)&&(ENC2_GRAPHS||digitalRead(29));
   int limit=diag::faultLimit?diag::faultLimit:cutoff;
   if(alarm==6)clear=false;
+  else if(alarm==7)clear=clear&&external::status(t)==external::Status::Permitted;
   else if(alarm==5)clear=clear && testK<limit;
   else if(alarm==4)clear=clear && validA(t) && validK(t) && max(coolant4,waterValue())<4*limit && !signal;
   else clear=clear&&(!enabled[1]||(validK(t)&&max(coolant4,waterValue())<4*limit))&&!signal;
@@ -128,7 +135,7 @@ bool keyEvent(byte i,uint32_t t){
   return true;
 }
 void startRun(uint32_t t){
-  if(state!=State::Standby||page!=HOME||stopPressed())return;
+  if(state!=State::Standby||page!=HOME||stopPressed()||external::inhibits(t))return;
   bool waitIR=false;
   if(mode==MAN){
     if(!critical()&&!manualF){info(UI("НАСОС ЗАБЛОКИРОВАН"));return;}
@@ -228,6 +235,7 @@ void advance(uint32_t t){
   if(!goalF&&!goalP&&!(inheritedFan&&inheritedPump))stopRun();
 }
 #include "Menu.h"
+#include "Telemetry.h"
 void setup(){
   for(byte p:outs){digitalWrite(p,LOW);pinMode(p,OUTPUT);}
   for(byte i=0;i<sizeof keys;i++)if(keyAvailable(i))pinMode(keys[i],INPUT_PULLUP);
@@ -235,6 +243,7 @@ void setup(){
   Serial.begin(115200);sensorsBegin();lcd::init();
   config::load();
   pinMode(IR,polarity==1?INPUT:INPUT_PULLUP);
+  external::begin();
   stats::begin(millis());history::begin(millis());
   diag::load();
   stopRun();
@@ -250,5 +259,5 @@ void loop(){
   if(storageTurn&&storage::ready())config::service(t);
   diag::service(t);stats::service();
   if(!storageTurn&&storage::ready())config::service(t);
-  render(t);
+  telemetry::service(t);render(t);
 }

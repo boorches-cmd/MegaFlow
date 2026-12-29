@@ -11,7 +11,7 @@ const char* sensors[]={"ВОЗДУХ","АНТИФРИЗ","ИК"};
 const char* screenLabels[]={"НОЧНОЙ РЕЖИМ","АНИМАЦИИ","ЯРКОСТЬ НЕТ ВХОДА"};
 const char* soundLabels[]={"ТИП 0/1/2","ЗВУК КНОПОК","ПРОВЕРИТЬ ЗВУК"};
 const char* serviceLabels[]={"МОДЕЛЬ ВКЛ / ВЫКЛ","ДАТЧИКИ","ПРОВЕРИТЬ ЗВУК"};
-const char* systemLabels[]={"ВЕРСИЯ РУ7.4","ЗАВОДСКОЙ СБРОС"};
+const char* systemLabels[]={"ВЕРСИЯ РУ7.5","ЗАВОДСКОЙ СБРОС"};
 int* temperatureSettings[]={&airTarget,&waterTarget,&airTrim,&waterTrim};
 int* regSettings[]={&priorityWater,&airBand,&waterBand,&intervalSec};
 int* limitSettings[]={&fminPct,&fmaxPct,&pminPct,&pmaxPct};
@@ -218,7 +218,7 @@ void render(uint32_t t){
   painted=dash::active(t);
   if(page==GRAPHS&&!painted)plot::draw();
   if(!painted)lcd::flush();
-  if(page!=GRAPHS)plot::shown=false;
+  if(page!=GRAPHS||painted)plot::shown=false;
 #endif
   if(prev!=page){row=0;prev=page;}
   if(t-last<17)return;
@@ -250,8 +250,8 @@ void render(uint32_t t){
         else if(mode!=MAN)copyText(s,UI("ТОЛЬКО РАСЧЕТ"));
         else if(!critical())copyText(s,UI("ТОЛЬКО ВЕНТИЛЯТОР"));
         else if(!cutoff||polarity<0)copyText(s,UI("ЗАЩИТА НЕ НАСТРОЕНА"));
-        else format(s,sizeof s,UI("СТЕНД / ОТСЕЧКА %d °С"),cutoff);break;
-      default:if(alarm)strcpy(s,resetReady?"СБРОС / СТОП НА 2 С":"УСТРАНИТЕ ПРИЧИНУ");
+        else format(s,sizeof s,UI("ОТСЕЧКА %d °С"),cutoff);break;
+      default:if(alarm)strcpy(s,resetReady?"СБРОС / СТОП НА 2 С":buzzer::muted?"ЗВУК ВЫКЛ / БЛОК":"ОК / ЗВУК ВЫКЛ");
         else if(config::failed||diag::journalError||stats::memoryError)copyText(s,UI("ОШИБКА ЗАПИСИ"));
         else if(diag::waterBad)copyText(s,UI("ОШИБКА АНТИФРИЗА"));
         else if(diag::airBad)copyText(s,UI("ПРОВЕРЬТЕ ДАТЧИК ВОЗДУХА"));
@@ -278,22 +278,35 @@ void render(uint32_t t){
     if(row==1)format(s,sizeof s,UI("КОНТРОЛЛЕР %lu С"),(unsigned long)(totals.total-totals.resetAt));
     if(row==2)format(s,sizeof s,UI("ИМИТАЦИЯ %lu С"),(unsigned long)totals.virtualRun);
     if(row==3)format(s,sizeof s,UI("МОДЕЛЬ %lu С"),(unsigned long)totals.modelRun);
-    if(row==4)copyText(s,UI("ОБОРУД. НЕТ ДАННЫХ"));
+    if(row==4){
+      if(external::runningKnown(t)||totals.confirmed)format(s,sizeof s,UI("ПОДТВ. %lu С"),(unsigned long)totals.confirmed);
+      else copyText(s,UI("ОБОРУД. НЕТ ДАННЫХ"));
+    }
     if(row==5)format(s,sizeof s,UI("П %lu / С %lu / А %lu"),(unsigned long)totals.starts,(unsigned long)totals.stops,(unsigned long)totals.faults);
     if(row==6)format(s,sizeof s,UI("СЕАНС %lu С"),(unsigned long)(running()?stats::session:0));
     if(row==7)strcpy(s,editing?"ОК / СБРОСИТЬ":"ОК / СБРОС");
   }else if(page==JOURNAL){
-    diag::Entry entry;
-    bool found=diag::entryAt(journalAge,entry);
+    static diag::Entry entry;
+    static uint32_t generation=UINT32_MAX;
+    static int lastAge=-1;
+    static bool found=false;
+    if(storage::ready()&&(generation!=diag::journal.seq||lastAge!=journalAge)){
+      found=diag::entryAt(journalAge,entry);generation=diag::journal.seq;lastAge=journalAge;
+    }
     if(row==0)copyText(s,UI("ЖУРНАЛ СОБЫТИЙ"));
     else if(row==7)strcpy(s,editing?"ОК / УДАЛИТЬ ЖУРНАЛ":"ОК / ОЧИСТИТЬ");
     else if(row==1)strcpy(s,found?diag::eventText(entry.code):"НЕТ ЗАПИСИ");
     else if(found){
-      if(row==2)format(s,sizeof s,UI("НОМЕР %lu / КОД %u"),(unsigned long)entry.seq,entry.detail);
+      if(row==2)format(s,sizeof s,UI("%lu / КОД %u"),(unsigned long)entry.seq,entry.detail);
       if(row==3)format(s,sizeof s,UI("ОБЩАЯ %lu С"),(unsigned long)entry.total);
       if(row==4)format(s,sizeof s,UI("ОТ ПУСКА %lu С"),(unsigned long)entry.uptime);
-      if(row==5)format(s,sizeof s,UI("А %d / К %d"),entry.air,entry.water);
-      if(row==6)format(s,sizeof s,UI("%s / %u"),modes[entry.mode],entry.stage);
+      if(row==5){
+        char air[10],water[10];
+        if(entry.air==INT16_MIN)copyText(air,UI("--"));else format(air,sizeof air,UI("%d"),entry.air);
+        if(entry.water==INT16_MIN)copyText(water,UI("--"));else format(water,sizeof water,UI("%d"),entry.water);
+        format(s,sizeof s,UI("А10 %s / К4 %s"),air,water);
+      }
+      if(row==6)format(s,sizeof s,UI("%s / %u"),entry.mode<=DEMO?modes[entry.mode]:"--",entry.stage);
     }
   }else if(page==MENU){
     if(!row)copyText(s,UI("НАСТРОЙКИ"));

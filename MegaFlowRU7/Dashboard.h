@@ -34,11 +34,23 @@ byte getChar(const char*& p,byte f){
   if(g>=10)g=g==27?10:g==42?11:g==43?12:g==44?13:g==46?14:g==49?16:15;
   return 50+(f-1)*17+g;
 }
+bool fits(const char* text,byte font,int width){
+  int total=0;
+  byte gap=font==3?2:1;
+  while(*text){
+    byte g=getChar(text,font);
+    total+=pgm_read_word(metrics+2*g+1);
+    if(total>width)return false;
+    total+=gap;
+  }
+  return true;
+}
 bool paintedField=false;
 void field(byte id,int x,int y,int w,byte h,const char* s,byte f,uint16_t fg,uint16_t bg){
   if(!strcmp(saved[id],s)&&fgOld[id]==fg&&bgOld[id]==bg)return;
   paintedField=true;
   strncpy(saved[id],s,57);saved[id][57]=0;fgOld[id]=fg;bgOld[id]=bg;
+  while(f&&!fits(s,f,w))--f;
   byte widths[28],count=0;uint16_t addr[28];int len=0;
   const char* p=s;
   byte gap=f==3?2:1,ht=f==0?14:f==1?18:f==2?21:24;
@@ -141,7 +153,7 @@ void labels(byte id,uint32_t t){
   byte rn=mode==MAN?rankNow():stage;
   const bool open=false;
   switch(id){
-    case 0:field(id,201,7,67,19,"РУ7.4",0,0x87ff,0x224c);break;
+    case 0:field(id,201,7,67,19,"РУ7.5",0,0x87ff,0x224c);break;
     case 1:format(s,60,UI("СТУП. %d / 6"),rn);field(id,272,6,76,21,s,0,WH,NAV);break;
     case 2:field(id,354,6,114,21,demo?"МОДЕЛЬ":calc?"АВТО":"РУЧНОЙ",0,WH,0x034c);break;
     case 3:temperature(s,kk,4);field(id,221,68,124,39,s,kk>=400?2:3,RED,ICE);break;

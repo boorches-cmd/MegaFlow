@@ -18,7 +18,51 @@ uint32_t millis(){return clockMs;}
 int constrain(int x,int a,int b){return std::clamp(x,a,b);}
 struct Mock{void begin(int){} int availableForWrite(){return 60;} template<class T> void print(T){} void println(const char* x){(void)x;}}Serial;
 #include <cstring>
+#ifndef PANEL
 #define PANEL 0
+#endif
+void delay(int){}
+int tonePin=-1;
+void tone(int p,unsigned int){assert(p==44);tonePin=p;}
+void noTone(int p){assert(p==44);tonePin=-1;}
+#if PANEL
+#include <avr/pgmspace.h>
+constexpr byte SPIF=7,SPE=6,MSTR=4,SPI2X=0;
+#define _BV(bit) (1U<<(bit))
+int SPCR=0;
+struct MockStatus {
+  void operator=(int){}
+  operator int() const {return _BV(SPIF);}
+} SPSR;
+struct MockSpi {
+  byte command=0,position=0;
+  int first=0,last=0,x=0,y=0,w=0,h=0;
+  uint32_t expected=0,pixels=0,windows=0;
+  void operator=(byte v){
+    assert(!pin[49]);
+    if(!pin[48]){
+      assert(!expected||pixels==expected);
+      command=v;position=0;expected=pixels=0;
+      if(command==0x2c){assert(w>0&&h>0);expected=uint32_t(w)*h*(PANEL==9488?3:2);++windows;}
+      return;
+    }
+    if(command==0x2c){assert(++pixels<=expected);return;}
+    if(command!=0x2a&&command!=0x2b)return;
+    switch(position++){
+      case 0:first=int(v)<<8;break;
+      case 1:first|=v;break;
+      case 2:last=int(v)<<8;break;
+      case 3:
+        last|=v;
+        assert(first<=last);
+        if(command==0x2a){assert(last<480);x=first;w=last-first+1;}
+        else{assert(last<320);y=first;h=last-first+1;}
+        break;
+      default:assert(false);
+    }
+  }
+} SPDR;
+#endif
 #define A0 54
 int analogRead(int){return 512;}
 uint32_t micros(){static int t;return t++;}

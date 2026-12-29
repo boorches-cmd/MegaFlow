@@ -23,6 +23,15 @@ int main(){
   while(stats::store.step)stats::service();
   stats::begin(100);
   assert(stats::counts.total==361&&stats::counts.starts==1&&stats::counts.stops==1);
+  MockEEPROM saved=EEPROM;
+  for(byte i=0;i<=sizeof(stats::Record)+2;i++){
+    EEPROM=saved;stats::begin(0);
+    stats::reset();
+    for(byte step=0;step<i;step++)stats::service();
+    stats::begin(0);
+    assert(stats::counts.starts==(i<sizeof(stats::Record)+1?1UL:0UL));
+  }
+  EEPROM=saved;stats::begin(100);
   stats::activity=2;stats::tally(25UL*3600000+100);
   assert(stats::lastDay().total==86400&&stats::lastDay().modelRun==86400);
   stats::reset();stats::service();while(stats::store.step)stats::service();

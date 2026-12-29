@@ -62,7 +62,9 @@ void load(){
   faultLimit=hasAlarm?saved.limit:0;
   for(int slot=0;slot<2;slot++){
     Alarm check;
-    if(!latch.read(slot,check)&&EEPROM.read(latch.address(slot))!=0xff)alarm=6;
+    if(!latch.read(slot,check)){
+      for(byte i=0;i<sizeof check;i++)if(EEPROM.read(latch.address(slot)+i)!=0xff)alarm=6;
+    }
   }
   if(alarm>7 || (alarm==5&&!faultLimit))alarm=6;
   if(alarm==5)testK=max(testK,int(faultLimit));
@@ -79,7 +81,7 @@ void load(){
   airBad=waterBad=false;
   bootSeconds=0;lastSecond=millis();
   buzzer::begin();
-  enqueue(Boot);
+  enqueue(Boot,resetFlags);
   buzzer::play(alarm?buzzer::Fault:buzzer::Boot,millis());
 }
 bool entryAt(int age,Entry& entry){
