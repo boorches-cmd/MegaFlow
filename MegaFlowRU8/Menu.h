@@ -119,8 +119,29 @@ void controls(uint32_t t){
   if(a||b||back||up||down||ok||go||swap||graphs)lastUser=t;
   if(alarm&&ok)buzzer::acknowledge();
   if(!alarm&&(back||up||down||ok||go||swap||graphs))buzzer::play(buzzer::Key,t);
-  if(alarm==5)testK=constrain(testK+b,0,120);
-  if(stopPressed()||alarm){stopRun();home();editing=false;return;}
+  if(stopPressed()){stopRun();home();editing=false;return;}
+  // Allow cutoff correction while the fault latch and D39 command remain intact.
+  // No sensor toggles, mode changes, factory reset or START on this path.
+  if(alarm){
+    stopRun();
+    if(page==HOME&&alarm==5)testK=constrain(testK+b,0,120);
+    if(page!=HOME&&t-lastUser>=60000UL){home();editing=false;return;}
+    if(back){
+      if(page==HOME){page=PROTECT;menuCursor=2;cursor=0;editing=false;}
+      else if(editing){editing=false;edit=-1;}
+      else home();
+      return;
+    }
+    if(page==PROTECT&&cursor==0){
+      if(editing){
+        changeEdit(a+b+int(up)-int(down));
+        if(ok)saveEdit();
+      }else if(ok){edit=cutoff;editing=true;}
+      return;
+    }
+    if(page!=HOME){home();editing=false;}
+    return;
+  }
   if(page!=HOME&&t-lastUser>=60000UL){home();editing=false;return;}
   if(back){
     hasNote=false;
@@ -251,7 +272,7 @@ void render(uint32_t t){
         else if(!enabled[1])copyText(s,UI("ТОЛЬКО ВЕНТИЛЯТОР"));
         else if(!cutoff)copyText(s,UI("ЗАЩИТА НЕ НАСТРОЕНА"));
         else format(s,sizeof s,UI("ОТСЕЧКА %d °С"),cutoff);break;
-      default:if(alarm)strcpy(s,resetReady?"СБРОС / СТОП НА 2 С":buzzer::muted?"ЗВУК ВЫКЛ / БЛОК":"ОК / ЗВУК ВЫКЛ");
+      default:if(alarm)strcpy(s,resetReady?"СБРОС / СТОП НА 2 С":"МЕНЮ / ОТСЕЧКА");
         else if(config::failed||diag::journalError||stats::memoryError)copyText(s,UI("ОШИБКА ЗАПИСИ"));
         else if(diag::waterBad)copyText(s,UI("ОШИБКА АНТИФРИЗА"));
         else if(diag::airBad)copyText(s,UI("ПРОВЕРЬТЕ ДАТЧИК ВОЗДУХА"));
@@ -337,6 +358,12 @@ void render(uint32_t t){
       else if(page==SOUND&&i==0)copyText(s,v==1?UI("ЗУММЕР / АКТИВНЫЙ"):v==2?UI("ЗУММЕР / ПАССИВНЫЙ"):UI("ЗУММЕР / ВЫКЛ"));
       else if(page==PROTECT&&(i==0?v==0:v<0))format(s,sizeof s,UI("%s / НЕ ЗАДАНО"),labels[i]);
       else format(s,sizeof s,UI("%s / %d"),labels[i],v);
+    }
+    if(alarm&&page==PROTECT){
+      if(row==2||row==3)s[0]=0;
+      if(row==4)format(s,sizeof s,UI("АВАРИЯ / %s"),causes[alarm]);
+      if(row==5)format(s,sizeof s,UI("ПОРОГ АВАРИИ %u"),unsigned(diag::faultLimit));
+      if(row==6)copyText(s,UI("ПУСК ЗАБЛОКИРОВАН"));
     }
     if(page==SERVICE&&row==4)copyText(s,UI("АВТОМАТИКА АВТОНОМНА"));
     if(page==SENS&&row>=4&&row<=6){
