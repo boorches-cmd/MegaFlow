@@ -1,4 +1,4 @@
-// Mega 2560. RU8.1. Только надзор и имитация. Все силовые выходы LOW.
+// Mega 2560. RU8.2. Только надзор и имитация. Все силовые выходы LOW.
 #include <Arduino.h>
 #include <avr/wdt.h>
 #include "ResetCause.h"

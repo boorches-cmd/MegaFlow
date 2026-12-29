@@ -23,8 +23,10 @@ void digitalWrite(int p,int v){
 }
 void analogWrite(int p,int v){assert(!v||!powerOutput(p));pin[p]=v;}
 int digitalRead(int p){return pin[p];}
-void wdt_enable(int){}
-void wdt_reset(){}
+int watchdogPeriod=-1;
+unsigned watchdogKicks=0;
+void wdt_enable(int period){watchdogPeriod=period;}
+void wdt_reset(){assert(watchdogPeriod==WDTO_1S);++watchdogKicks;}
 uint32_t millis(){return clockMs;}
 int constrain(int x,int a,int b){return std::clamp(x,a,b);}
 struct Mock{void begin(int){} int availableForWrite(){return 60;} template<class T> void print(T){} void println(const char* x){(void)x;}}Serial;

@@ -10,6 +10,11 @@ void checkOutputs(){
 }
 int main(){
   setup();checkOutputs();
+  assert(watchdogPeriod==WDTO_1S);
+  unsigned kicks=watchdogKicks;
+  loop();
+  assert(watchdogKicks==kicks+1);
+  checkOutputs();
   mode=MAN;manualF=35;cutoff=80;coolant4=180;air10=200;
   config::service(0);config::service(30000);
   while(config::step)config::service(30000);
@@ -18,7 +23,9 @@ int main(){
 
   // Keep EEPROM and the held PUSK, as after an independent power cut.
   for(byte p:outs){direction[p]=INPUT;pin[p]=LOW;lowBeforeOutput[p]=false;}
-  setup();pin[30]=LOW;tick(1);tick(100);
+  watchdogPeriod=-1;
+  setup();assert(watchdogPeriod==WDTO_1S);
+  pin[30]=LOW;tick(1);tick(100);
   assert(manualF==35&&cutoff==80&&!running()&&!fan&&!pump&&!stage);
   checkOutputs();
   pin[30]=HIGH;tick(1);tick(30);
@@ -30,5 +37,5 @@ int main(){
   // A persisted Arduino alarm still wins over restored settings.
   pin[31]=HIGH;trip(2);setup();tick(100);
   assert(alarm==2&&!running());checkOutputs();
-  puts("RU8.1 output initialization, power cycle and manual restart OK");
+  puts("RU8.2 watchdog calls, output initialization and manual restart OK");
 }
