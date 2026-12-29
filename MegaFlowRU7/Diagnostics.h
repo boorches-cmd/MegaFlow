@@ -94,7 +94,7 @@ bool entryAt(int age,Entry& entry){
 }
 void service(uint32_t now){
   uint32_t seconds=(now-lastSecond)/1000UL;
-  bootSeconds+=seconds;totalSeconds+=seconds;lastSecond+=seconds*1000UL;
+  bootSeconds+=seconds;lastSecond+=seconds*1000UL;
   if(bootSeconds>=4){
     bool a=enabled[0]&&!validA(now),k=enabled[1]&&!validK(now);
     if(a&&!airBad)enqueue(AirBad);

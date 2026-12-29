@@ -1,4 +1,4 @@
-// Mega 2560. RU7.2. Только надзор и имитация. Все силовые выходы LOW.
+// Mega 2560. RU7.3. Только надзор и имитация. Все силовые выходы LOW.
 #include <Arduino.h>
 #include <avr/wdt.h>
 #include "Panel.h"
@@ -8,7 +8,7 @@ int airTarget=22,waterTarget=60,cutoff=0,polarity=-1;
 int fminPct=10,fmaxPct=90,pminPct=10,pmaxPct=90;
 #include "Stages.h"
 bool enabled[3]={true,true,true};
-const byte HOME=0, MENU=1, TEMPS=2, LIMITS=3, SENS=4, TABLE=5, REG=6, SERVICE=7, JOURNAL=8;
+const byte HOME=0, MENU=1, TEMPS=2, LIMITS=3, SENS=4, TABLE=5, REG=6, SERVICE=7, JOURNAL=8, GRAPHS=9, STATS=10;
 const byte MAN=0,AUTO_VIEW=1,DEMO=2;
 byte mode=MAN,page=HOME,cursor=0,alarm=0;
 int edit=-1,manualF=0,manualP=0,fan=0,pump=0,goalF=0,goalP=0;
@@ -37,10 +37,13 @@ bool validK(uint32_t t){return kRead&&coolant4>0&&t-lastK<800UL;}
 bool validA(uint32_t t){return air10>=0&&t-lastAir<3500UL;}
 bool critical(){return enabled[1]&&enabled[2];}
 #include "Diagnostics.h"
+#include "Statistics.h"
+#include "History.h"
 void home(){page=HOME;cursor=0;edit=-1;hasNote=false;}
 void stopRun(){
   if(running()){
-    diag::enqueue(diag::Stop);
+    stats::record(diag::Stop);
+  diag::enqueue(diag::Stop);
     buzzer::play(buzzer::Stop,millis());
   }
   watching=preview=keepIR=false;
@@ -49,6 +52,7 @@ void stopRun(){
   fan=pump=goalF=goalP=stage=0;
 }
 void trip(byte why){
+  stats::record(diag::Fault);
   diag::enqueue(diag::Fault,why);
   alarm=why;stopRun();home();manualP=0;
   if(!diag::persistAlarm(why,byte(cutoff)))alarm=6;
@@ -130,6 +134,7 @@ void startRun(uint32_t t){
   watching=(mode==AUTO_VIEW || (mode==MAN && manualP>0)) && proved && critical() && cutoff;
   rampDone=false;hasNote=false;began=fanAt=pumpAt=t;
   if(mode==MAN&&manualP&&critical())pump=60;
+  stats::record(diag::Start);
   diag::enqueue(diag::Start);
   buzzer::play(buzzer::Start,t);
 }
@@ -208,11 +213,20 @@ void setup(){
   Serial.begin(115200);sensorsBegin();lcd::init();
   config::load();
   pinMode(IR,polarity==1?INPUT:INPUT_PULLUP);
+  stats::begin(millis());history::begin(millis());
   diag::load();
   stopRun();
   wdt_enable(WDTO_1S);
 }
 void loop(){
   wdt_reset();sample(millis(),enabled);uint32_t t=millis();
-  protection(t);controls(t);advance(t);diag::service(t);if(storage::ready())config::service(t);render(t);
+  stats::tally(t);
+  protection(t);controls(t);advance(t);stats::sampleState();
+  history::service(t);
+  static bool storageTurn=false;
+  storageTurn=!storageTurn;
+  if(storageTurn&&storage::ready())config::service(t);
+  diag::service(t);stats::service();
+  if(!storageTurn&&storage::ready())config::service(t);
+  render(t);
 }
