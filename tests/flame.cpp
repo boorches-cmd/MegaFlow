@@ -34,11 +34,10 @@ void analogControl(bool below){
   assert(bool(diag::fault.detail&diag::analogFaultBelow)==below);
   while(serviceRetainedAlarm(clockMs)){}
   for(int i=0;i<150;i++)diag::service(clockMs);
-  diag::Entry entry;
   bool found=false;
-  for(int age=0;diag::entryAt(age,entry);age++){
-    if(entry.code!=diag::Fault)continue;
-    assert(diag::isAnalogFault(entry.detail)&&entry.air==500&&entry.stage==0&&entry.water==500);
+  for(byte age=0;const auto* entry=diag::entryAt(age);age++){
+    if(entry->code!=diag::Fault)continue;
+    assert(diag::isAnalogFault(entry->detail)&&entry->air==500&&entry->stage==0&&entry->water==500);
     found=true;
   }
   assert(found);

@@ -7,7 +7,7 @@ uint32_t revision=0;
 byte span=255,channel=255,column=0,slice=0;
 bool shown=false;
 void draw(){
-  const byte count=history::points[graphSpan];
+  const byte count=pgm_read_byte(&history::points[graphSpan]);
   if(!shown||span!=graphSpan||channel!=graphChannel||revision!=history::revision){
     shown=true;span=graphSpan;channel=graphChannel;revision=history::revision;column=slice=0;
     graphLow=254;graphHigh=0;

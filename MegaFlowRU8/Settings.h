@@ -82,6 +82,7 @@ struct __attribute__((packed)) PreviousRecord {
 };
 static_assert(sizeof(PreviousRecord)==24,"RU7.1 EEPROM layout");
 const int slotStart=88;
+static_assert(slotStart+2*sizeof(Record)==storage::settingsEnd,"EEPROM settings layout");
 const Values defaults=capture();
 Values saved, observed;
 Record pending;

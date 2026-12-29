@@ -9,7 +9,7 @@ void tick(int n){
 void click(int p){pin[p]=0;tick(80);pin[p]=1;tick(120);}
 void turn(int a,int b){pin[a]=0;tick(1);pin[b]=0;tick(1);pin[a]=1;tick(1);pin[b]=1;tick(1);}
 int main(){
- setup();assert(state==State::Standby && cutoff==100);
+ setup();assert(state==State::SelfTest && cutoff==100);
  pin[30]=0;manualF=20;cutoff=80;coolant4=180;tick(200);
  assert(!running());pin[30]=1;tick(100);
  config::load();

@@ -1,11 +1,11 @@
-// Mega 2560. RU8.5. Силовые команды выключены при включении контроллера.
+// Mega 2560. RU8.6. Силовые команды выключены при включении контроллера.
 #include <Arduino.h>
 #include <avr/wdt.h>
 #include "ResetCause.h"
 #include "Panel.h"
 #include "Sensors.h"
-#include "Drivers.h"
 #include "Text.h"
+#include "Drivers.h"
 int nightMode=0;
 #include "Buzzer.h"
 int airTrim=0,waterTrim=0,animations=1;
@@ -47,10 +47,11 @@ void disableOutputs(){
 }
 int shownFan(){return mode==DEMO?fan:fanOutput.percent;}
 int shownPump(){return mode==DEMO?pump:pumpOutput.percent;}
-const char* note="";
+const char* note=nullptr;
 uint32_t noteAt;
 bool hasNote=false;
 void info(const char* x){note=x;noteAt=millis();hasNote=true;}
+#include "Persistence.h"
 #include "Settings.h"
 int airValue(){return air10+10*airTrim;}
 int waterValue(){return coolant4+4*waterTrim;}
@@ -87,12 +88,20 @@ void trip(byte why){
   alarm=why;
   applyValveRelay();
   stopRun();home();
-  diag::persistAlarm(diag::fault);
+  diag::persistAlarm(why);
   buzzer::clear();buzzer::play(buzzer::Fault,millis());
   resetReady=resetting=false;
 }
+bool startupReady(uint32_t now){
+  if(config::blocked()||diag::latchError)return false;
+  if(mode==DEMO)return cutoff>waterTarget;
+  if(mode==AUTO_VIEW&&(!autoSensorsEnabled()||!validA(now)||cutoff<=waterTarget||
+                      (irControl&&!flameConfigured())))return false;
+  return !enabled[1]||(cutoff&&validK(now)&&cutoffWater()<4*cutoff);
+}
 void protection(uint32_t t){
   checkFlame(t);
+  if(state==State::SelfTest&&startupReady(t))state=State::Standby;
   if(running() && mode!=DEMO){
     if(enabled[1] && cutoff && !validK(t))trip(1);
     else if(enabled[1] && cutoff && cutoffWater()>=4*cutoff)trip(2);
@@ -118,9 +127,9 @@ void scanKeys(uint32_t t){
     bool down=!digitalRead(keys[i]);
     buttons.pressed[i]=buttons.released[i]=false;
     if(buttons.raw[i]!=down){buttons.raw[i]=down;buttons.at[i]=t;}
-    if(i==StartKey&&(alarm||diag::latchError||page!=HOME||stopPressed()))buttons.armed[i]=false;
+    if(i==StartKey&&(alarm||diag::latchError||state==State::SelfTest||page!=HOME||stopPressed()))buttons.armed[i]=false;
     if(t-buttons.at[i]<30)continue;
-    if(!down&&i==StartKey&&(alarm||diag::latchError||page!=HOME||stopPressed()))continue;
+    if(!down&&i==StartKey&&(alarm||diag::latchError||state==State::SelfTest||page!=HOME||stopPressed()))continue;
     if(buttons.stable[i]!=down){
       buttons.stable[i]=down;
       if(down){buttons.pressed[i]=buttons.armed[i];buttons.downAt[i]=t;buttons.armed[i]=false;}
@@ -283,6 +292,7 @@ void setup(){
   stats::begin(millis());history::begin(millis());
   diag::loadJournal();
   stopRun();
+  if(!alarm)state=State::SelfTest;
   wdt_enable(WDTO_1S);
 }
 bool serviceRetainedAlarm(uint32_t now){
@@ -306,12 +316,7 @@ void loop(){
   if(stopPressed()&&running()){stopRun();home();editing=false;}
   advance(t);applyPowerOutputs(millis());stats::sampleState();
   history::service(t);
-  if(!serviceRetainedAlarm(t)){
-    static bool storageTurn=false;
-    storageTurn=!storageTurn;
-    if(storageTurn&&storage::ready())config::service(t);
-    diag::service(t);stats::service();
-    if(!storageTurn&&storage::ready())config::service(t);
-  }
+  if(!serviceRetainedAlarm(t)&&storage::ready())config::service(t);
+  diag::service(t);
   telemetry::timing(t);telemetry::service(t);render(t);
 }

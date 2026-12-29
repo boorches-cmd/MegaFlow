@@ -82,10 +82,10 @@ int main(){
   fminPct=20;fmaxPct=45;pminPct=15;pmaxPct=60;
   click(30);assert(modeDialog&&!running());click(42);assert(!running());
   click(30);assert(running()&&!waiting()&&fanOutput.percent==45&&pumpOutput.percent==60);
-  EEPROM.broken=true;
-  diag::enqueue(diag::Mode);stats::reset();
-  for(int i=0;i<60;i++){diag::service(clockMs);stats::service();step(1);}
-  assert(diag::journalError&&stats::memoryError&&running()&&!alarm);
+  unsigned writes=EEPROM.writes;
+  for(int i=0;i<60;i++){diag::enqueue(diag::Mode);stats::tally(clockMs);diag::service(clockMs);step(1000);}
+  stats::reset();diag::clearJournal();
+  assert(EEPROM.writes==writes&&running()&&!alarm);
   coolant4=320;step();assert(alarm==2&&!running());released();
   puts("Motor PWM limits, STOP, alarms, model and automatic wait OK");
 }

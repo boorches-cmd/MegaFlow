@@ -4,17 +4,26 @@ namespace history {
 constexpr byte missing=255;
 struct Point {byte air,water,stage;};
 template<int N> struct Series {
-  Point points[N];
+  byte temperatures[N][2];
+  // Two four-bit stage values per byte. Seven encodes a missing point.
+  byte stages[(N+1)/2]={};
   byte head=0,size=0;
   void add(Point point){
-    points[head]=point;
+    temperatures[head][0]=point.air;
+    temperatures[head][1]=point.water;
+    byte shift=(head&1)*4;
+    byte& pair=stages[head/2];
+    byte value=point.stage==missing?7:point.stage;
+    pair=(pair&~(0x0f<<shift))|(value<<shift);
     head=(head+1)%N;
     if(size<N)++size;
   }
   byte get(int age,byte channel) const {
-    if(age>=size)return missing;
-    const Point& p=points[(head+N-1-age)%N];
-    return channel==0?p.air:channel==1?p.water:p.stage;
+    if(age<0||age>=size)return missing;
+    byte index=(head+N-1-age)%N;
+    if(channel<2)return temperatures[index][channel];
+    byte value=(stages[index/2]>>((index&1)*4))&0x0f;
+    return value==7?missing:value;
   }
 };
 struct Average {
@@ -37,7 +46,7 @@ Average fiveMinutes,fifteenMinutes;
 byte samples=0;
 bool model=false;
 uint32_t last=0,revision=0;
-constexpr byte points[]={30,120,72,96};
+constexpr byte points[] PROGMEM={30,120,72,96};
 byte encode(int degrees){return constrain(degrees+20,0,254);}
 void add(Point point){
   shortTerm.add(point);

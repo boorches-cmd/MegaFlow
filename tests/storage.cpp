@@ -56,7 +56,7 @@ int main(){
   apply(defaults);setup();
   assert(equal(first,capture()) && !running() && !fan && !pump && !stage);
   pin[30]=0;for(clockMs=0;clockMs<3000;++clockMs)loop();
-  assert(state==State::Standby && !stage && !pump && !fan);
+  assert(!running() && !stage && !pump && !fan);
   pin[30]=1;
   unsigned count=EEPROM.writes;
   service(t+60000);airTarget++;service(t+60001);airTarget--;service(t+60002);
@@ -92,7 +92,7 @@ int main(){
   migration();
   for(byte value:{0,255}){
     EEPROM=MockEEPROM{};memset(EEPROM.bytes,value,sizeof EEPROM.bytes);
-    setup();assert(!blocked()&&!alarm&&!diag::latchError&&!stats::memoryError&&!diag::journalError);
+    setup();assert(!blocked()&&!alarm&&!diag::latchError&&diag::size==1&&!stats::counts.total);
     assert(waterTarget==60&&cutoff==100);
   }
   EEPROM=both;

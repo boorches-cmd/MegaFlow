@@ -6,7 +6,9 @@ using namespace lcd;
 const uint16_t NAV=0x1168,BG=0xefbf,ICE=0xdf9f,WH=0xffff,BLUE=0x035a,RED=0xd104,TEAL=0x044d,GOLD=0xfecd;
 byte lastScreen=255,task=0,repeat=0;
 uint16_t bgRow=0,pos=0,paint=0;
-char saved[19][58];uint16_t fgOld[19],bgOld[19];
+constexpr byte labelCount=18;
+char saved[labelCount][24];
+uint16_t fgOld[labelCount],bgOld[labelCount];
 void window(int x,int y,int w,int h){digitalWrite(CS,LOW);area(x,y,w,h);}
 void finish(){digitalWrite(CS,HIGH);}
 void background(bool main){
@@ -49,7 +51,9 @@ bool paintedField=false;
 void field(byte id,int x,int y,int w,byte h,const char* s,byte f,uint16_t fg,uint16_t bg){
   if(!strcmp(saved[id],s)&&fgOld[id]==fg&&bgOld[id]==bg)return;
   paintedField=true;
-  strncpy(saved[id],s,57);saved[id][57]=0;fgOld[id]=fg;bgOld[id]=bg;
+  if(strlen(s)<sizeof saved[id])strcpy(saved[id],s);
+  else saved[id][0]=0;
+  fgOld[id]=fg;bgOld[id]=bg;
   while(f&&!fits(s,f,w))--f;
   byte widths[28],count=0;uint16_t addr[28];int len=0;
   const char* p=s;
@@ -143,38 +147,38 @@ byte rankNow(){
 }
 void temperature(char* s,int v,int mul){
   if(v==INT16_MIN)copyText(s,UI("--"));
-  else format(s,24,UI("%s%d.%d°С"),v<0?"-":"+",abs(v)/mul,(abs(v)%mul)*10/mul);
+  else format(s,24,UI(FLASH_STRING "%d.%d°С"),v<0?UI("-"):UI("+"),abs(v)/mul,(abs(v)%mul)*10/mul);
 }
 void labels(byte id,uint32_t t){
-  char s[60]={};
+  char s[32]={};
   bool demo=mode==DEMO,calc=mode!=MAN;
   int aa=demo?testA*10:enabled[0]&&validA(t)?airValue():INT16_MIN;
   int kk=demo?testK*4:enabled[1]&&validK(t)?waterValue():INT16_MIN;
   byte rn=mode==MAN?rankNow():stage;
   switch(id){
-    case 0:field(id,201,7,67,19,"РУ8.5",0,0x87ff,0x224c);break;
-    case 1:format(s,60,UI("СТУП. %d / 6"),rn);field(id,272,6,76,21,s,0,WH,NAV);break;
-    case 2:field(id,354,6,114,21,demo?"МОДЕЛЬ":calc?"АВТО":"РУЧНОЙ",0,WH,0x034c);break;
+    case 0:copyText(s,UI("РУ8.6"));field(id,201,7,67,19,s,0,0x87ff,0x224c);break;
+    case 1:format(s,sizeof s,UI("СТУП. %d / 6"),rn);field(id,272,6,76,21,s,0,WH,NAV);break;
+    case 2:copyText(s,demo?UI("МОДЕЛЬ"):calc?UI("АВТО"):UI("РУЧНОЙ"));field(id,354,6,114,21,s,0,WH,0x034c);break;
     case 3:temperature(s,kk,4);field(id,221,68,124,39,s,kk>=400?2:3,RED,ICE);break;
-    case 4:format(s,60,UI("%d°С"),waterTarget);field(id,262,123,82,20,s,1,NAV,GOLD);break;
+    case 4:format(s,sizeof s,UI("%d°С"),waterTarget);field(id,262,123,82,20,s,1,NAV,GOLD);break;
     case 5:temperature(s,aa,10);field(id,358,64,110,27,s,2,BLUE,WH);break;
-    case 6:format(s,60,UI("%d°С"),airTarget);field(id,401,94,66,17,s,0,NAV,WH);break;
-    case 7:if(enabled[0]&&validA(t)&&humidity>=0)format(s,60,UI("%d%%"),humidity);
+    case 6:format(s,sizeof s,UI("%d°С"),airTarget);field(id,401,94,66,17,s,0,NAV,WH);break;
+    case 7:if(enabled[0]&&validA(t)&&humidity>=0)format(s,sizeof s,UI("%d%%"),humidity);
       else copyText(s,UI("--"));field(id,389,118,71,24,s,1,NAV,WH);break;
-    case 8:field(id,218,150,130,24,alarm?"АВАРИЯ":waiting()?"ЖДУ ИК":!running()?"ОЖИДАНИЕ":demo?"МОДЕЛЬ":"ВЫХОДЫ ШИМ",0,WH,alarm?0xb800:TEAL);break;
-    case 9:field(id,355,150,116,24,"Д39 ОТКР.",0,WH,NAV);break;
-    case 10:format(s,60,UI("%d%%"),shownFan());field(id,0,125,51,23,s,1,BLUE,BG);break;
-    case 11:format(s,60,UI("%d%%"),shownPump());field(id,253,194,104,31,s,3,0xba40,BG);break;
-    case 12:format(s,60,UI("%d%%"),mode==MAN?manualFanGoal():goalF);field(id,0,164,50,16,s,0,NAV,BG);break;
-    case 13:format(s,60,UI("ЗАД. %d%%"),mode==MAN?manualPumpGoal():goalP);field(id,292,269,87,18,s,0,NAV,BG);break;
-    case 14:field(id,78,293,93,22,alarm?"АВАРИЯ":waiting()?"ЖДУ ИК":diag::waterBad?"ОШ. К":diag::airBad?"ОШ. А":running()&&calc&&limited?"ПРЕДЕЛ":mode==MAN?"ИК ВНЕ РЕЖ.":!irControl?"БЕЗ ИК":proved?"ИК ДА":"ИК НЕТ",0,alarm?0xfb28:mode!=MAN&&proved?0x67d5:GOLD,NAV);break;
-    case 15:field(id,244,293,75,22,aa==INT16_MIN?"--":aa<airTarget*10?"ДА":"НЕТ",0,GOLD,NAV);break;
-    case 16:if(cutoff)format(s,60,UI("%d°С"),cutoff);else copyText(s,UI("--"));field(id,399,293,77,22,s,1,WH,NAV);break;
+    case 8:copyText(s,alarm?UI("АВАРИЯ"):waiting()?UI("ЖДУ ИК"):state==State::SelfTest?UI("ПРОВЕРКА"):!running()?UI("ОЖИДАНИЕ"):demo?UI("МОДЕЛЬ"):UI("ВЫХОДЫ ШИМ"));field(id,218,150,130,24,s,0,WH,alarm?0xb800:TEAL);break;
+    case 9:copyText(s,UI("Д39 ОТКР."));field(id,355,150,116,24,s,0,WH,NAV);break;
+    case 10:format(s,sizeof s,UI("%d%%"),shownFan());field(id,0,125,51,23,s,1,BLUE,BG);break;
+    case 11:format(s,sizeof s,UI("%d%%"),shownPump());field(id,253,194,104,31,s,3,0xba40,BG);break;
+    case 12:format(s,sizeof s,UI("%d%%"),mode==MAN?manualFanGoal():goalF);field(id,0,164,50,16,s,0,NAV,BG);break;
+    case 13:format(s,sizeof s,UI("ЗАД. %d%%"),mode==MAN?manualPumpGoal():goalP);field(id,292,269,87,18,s,0,NAV,BG);break;
+    case 14:copyText(s,alarm?UI("АВАРИЯ"):waiting()?UI("ЖДУ ИК"):diag::waterBad?UI("ОШ. К"):diag::airBad?UI("ОШ. А"):running()&&calc&&limited?UI("ПРЕДЕЛ"):mode==MAN?UI("ИК ВНЕ РЕЖ."):!irControl?UI("БЕЗ ИК"):proved?UI("ИК ДА"):UI("ИК НЕТ"));field(id,78,293,93,22,s,0,alarm?0xfb28:mode!=MAN&&proved?0x67d5:GOLD,NAV);break;
+    case 15:copyText(s,aa==INT16_MIN?UI("--"):aa<airTarget*10?UI("ДА"):UI("НЕТ"));field(id,244,293,75,22,s,0,GOLD,NAV);break;
+    case 16:if(cutoff)format(s,sizeof s,UI("%d°С"),cutoff);else copyText(s,UI("--"));field(id,399,293,77,22,s,1,WH,NAV);break;
     case 17:
       if(config::blocked())copyText(s,UI("БЛОК"));
-      else if(config::failed||diag::journalError||stats::memoryError)copyText(s,UI("ОШИБ"));
+      else if(config::failed)copyText(s,UI("ОШИБ"));
       else if(config::dirty||config::step)copyText(s,UI("ЗАП"));
-      else if(running())format(s,60,UI("%lu %s"),(unsigned long)(stats::session<60?stats::session:stats::session<3600?stats::session/60:min(stats::session/3600,uint32_t(999))),stats::session<60?"С":stats::session<3600?"М":"Ч");
+      else if(running())format(s,sizeof s,UI("%lu " FLASH_STRING),(unsigned long)(stats::session<60?stats::session:stats::session<3600?stats::session/60:min(stats::session/3600,uint32_t(999))),stats::session<60?UI("С"):stats::session<3600?UI("М"):UI("Ч"));
       else copyText(s,UI("--"));field(id,0,210,50,18,s,0,NAV,BG);break;
   }
 }
@@ -214,7 +218,7 @@ bool active(uint32_t t){
     if(job==3&&t-labelTime>=3){
       labelTime=t;paintedField=false;
       for(byte j=0;j<4;j++){
-        labels(task,t);task=(task+1)%18;
+        labels(task,t);task=(task+1)%labelCount;
         if(paintedField)return true;
       }
     }

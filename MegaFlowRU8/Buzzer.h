@@ -3,7 +3,7 @@
 namespace buzzer {
 constexpr byte outputPin=44;
 enum Signal : byte { Silent, Boot, Key, Start, Stop, Sensor, Fault, Reset, Check };
-const uint16_t phases[][5]={
+const uint16_t phases[][5] PROGMEM={
   {0},{100,0},{35,0},{90,90,90,0},{380,0},
   {160,1840,0},{350,350,350,1350,0},{65,70,65,0},{140,120,240,0}
 };
@@ -40,9 +40,9 @@ void service(uint32_t now,bool fault,bool sensor){
     if(sensor)play(Sensor,now);
     else return;
   }
-  if(now-since<phases[signal][phase])return;
+  if(now-since<pgm_read_word(&phases[signal][phase]))return;
   since=now;
-  if(!phases[signal][++phase]){
+  if(!pgm_read_word(&phases[signal][++phase])){
     if(signal==Fault||signal==Sensor)phase=0;
     else{signal=Silent;drive(false);return;}
   }

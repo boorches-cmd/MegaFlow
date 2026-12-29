@@ -5,7 +5,7 @@
 #endif
 
 namespace storage {
-constexpr int settingsEnd=160, alarmBase=160, statsBase=192, faultBase=933, journalBase=960, end=4096;
+constexpr int settingsEnd=144, interlockBase=144, alarmBase=160, faultBase=933, end=4096;
 constexpr byte marker=0xa7;
 bool ready(){
 #ifdef __AVR__

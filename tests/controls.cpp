@@ -19,7 +19,7 @@ void holdMenu(){
 }
 int main(){
   clockMs=UINT32_MAX-100;
-  setup();tick(35);
+  setup();coolant4=180;kRead=true;tick(35);
   assert(direction[40]==0&&direction[41]==0);
   click(38);assert(page==MENU&&cursor==0);
   click(40);click(41);changeValue();assert(cursor==0);

@@ -15,7 +15,12 @@ int main(){
   loop();
   assert(watchdogKicks==kicks+1);
   checkOutputs();
-  mode=MAN;manualF=35;cutoff=80;coolant4=180;air10=200;
+  assert(state==State::SelfTest);
+  mode=MAN;manualF=35;cutoff=80;coolant4=320;air10=200;
+  pin[30]=LOW;tick(40);tick(40);
+  assert(state==State::SelfTest&&!running());checkOutputs();
+  coolant4=180;tick(40);assert(state==State::Standby&&!running());
+  pin[30]=HIGH;tick(1);tick(30);
   config::service(0);config::service(30000);
   while(config::step)config::service(30000);
   tick(50);pin[30]=LOW;tick(1);tick(30);
