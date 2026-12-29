@@ -83,7 +83,7 @@ void saveEdit(){
       break;
     case SENS:
       enabled[cursor]=edit;
-      if(!edit){selectRunMode(MAN,millis());manualF=manualP=0;}
+      if(!edit&&(cursor!=2||mode!=MAN)){selectRunMode(MAN,millis());manualF=manualP=0;}
       dark=proved=light=false;
       break;
     case LIMITS:*limitSettings[cursor]=edit;break;
@@ -150,7 +150,7 @@ void controls(uint32_t t){
       if(a&&inheritedFan){manualF=(transferFan+2)/5*5;inheritedFan=false;}
       if(b&&inheritedPump){manualP=(transferPump+2)/5*5;inheritedPump=false;}
       manualF=constrain(manualF+POWER_STEP*a,0,100);
-      if(!critical()){manualP=0;if(b)info(UI("НАСОС ЗАБЛОКИРОВАН"));}
+      if(!enabled[1]){manualP=0;if(b)info(UI("НАСОС ЗАБЛОКИРОВАН"));}
       else if(!running()||manualP>0)manualP=constrain(manualP+POWER_STEP*b,0,100);
       else if(b)info(UI("НАСОС / НОВЫЙ ПУСК"));
     }else if(mode==AUTO_VIEW){
@@ -239,25 +239,23 @@ void render(uint32_t t){
     switch(row){
       case 0:if(alarm){strcpy(s,causes[alarm]);color=0xf800;}
         else if(waiting())copyText(s,UI("АВТО / ЖДУ ИК"));
-        else if(preview)copyText(s,UI("РУЧНОЙ / НАСОС ИМИТ"));
-        else format(s,sizeof s,UI("%s / %s"),modes[mode],running()?"ИМИТАЦИЯ":"СТОП");break;
+        else format(s,sizeof s,UI("%s / %s"),modes[mode],running()?(mode==DEMO?"ИМИТАЦИЯ":"КОМАНДЫ"):"СТОП");break;
       case 1:format(s,sizeof s,UI("ВОЗДУХ %s / %d"),a,airTarget);break;
       case 2:format(s,sizeof s,UI("АНТИФРИЗ %s / %d"),k,waterTarget);break;
-      case 3:format(s,sizeof s,UI("ВЕНТИЛЯТОР %3d%% / %3d%%"),fan,mode==MAN?manualFanGoal():goalF);color=0x07ff;break;
-      case 4:snprintf(s,sizeof s,preview?"ИМИТАЦИЯ   %3d%% / %3d%%":"НАСОС      %3d%% / %3d%%",pump,mode==MAN?manualPumpGoal():goalP);color=0xfd20;break;
+      case 3:format(s,sizeof s,UI("ВЕНТИЛЯТОР %3d%% / %3d%%"),shownFan(),mode==MAN?manualFanGoal():goalF);color=0x07ff;break;
+      case 4:format(s,sizeof s,UI("НАСОС %3d%% / %3d%%"),shownPump(),mode==MAN?manualPumpGoal():goalP);color=0xfd20;break;
       case 5:if(mode!=MAN)format(s,sizeof s,UI("СТУПЕНЬ %d / 6"),stage);
-        else format(s,sizeof s,UI("ИК %s / РЕЛЕ ВЫКЛ"),!enabled[2]?"ВЫКЛ":proved?"ДА":"НЕТ");break;
-      case 6:if(preview)copyText(s,UI("ВЫХОД НАСОСА ВЫКЛ"));
-        else if(mode!=MAN)copyText(s,UI("ТОЛЬКО РАСЧЕТ"));
-        else if(!critical())copyText(s,UI("ТОЛЬКО ВЕНТИЛЯТОР"));
-        else if(!cutoff||polarity<0)copyText(s,UI("ЗАЩИТА НЕ НАСТРОЕНА"));
+        else copyText(s,UI("ИК ВНЕ РУЧНОГО РЕЖИМА"));break;
+      case 6:if(mode==DEMO)copyText(s,UI("ТОЛЬКО РАСЧЕТ"));
+        else if(!enabled[1])copyText(s,UI("ТОЛЬКО ВЕНТИЛЯТОР"));
+        else if(!cutoff)copyText(s,UI("ЗАЩИТА НЕ НАСТРОЕНА"));
         else format(s,sizeof s,UI("ОТСЕЧКА %d °С"),cutoff);break;
       default:if(alarm)strcpy(s,resetReady?"СБРОС / СТОП НА 2 С":buzzer::muted?"ЗВУК ВЫКЛ / БЛОК":"ОК / ЗВУК ВЫКЛ");
         else if(config::failed||diag::journalError||stats::memoryError)copyText(s,UI("ОШИБКА ЗАПИСИ"));
         else if(diag::waterBad)copyText(s,UI("ОШИБКА АНТИФРИЗА"));
         else if(diag::airBad)copyText(s,UI("ПРОВЕРЬТЕ ДАТЧИК ВОЗДУХА"));
         else if(config::dirty||config::step)copyText(s,UI("ОЖИДАНИЕ ЗАПИСИ"));
-        else if(running())copyText(s,UI("ВЫХОДЫ ВЫКЛ"));
+        else if(running())copyText(s,mode==DEMO?UI("ВЫХОДЫ ВЫКЛ"):UI("ШИМ / БЕЗ ОБР. СВЯЗИ"));
         else copyText(s,UI("МЕНЮ / КНОПКА 38"));
     }
   }else if(page==GRAPHS){
@@ -277,7 +275,7 @@ void render(uint32_t t){
     stats::Record totals=dayStats?stats::lastDay():stats::counts;
     if(row==0)strcpy(s,dayStats?"ПОСЛЕДНИЕ 24 Ч":"СТАТИСТИКА / ВСЕ");
     if(row==1)format(s,sizeof s,UI("КОНТРОЛЛЕР %lu С"),(unsigned long)(totals.total-totals.resetAt));
-    if(row==2)format(s,sizeof s,UI("ИМИТАЦИЯ %lu С"),(unsigned long)totals.virtualRun);
+    if(row==2)format(s,sizeof s,UI("РУЧН. И АВТО %lu С"),(unsigned long)totals.virtualRun);
     if(row==3)format(s,sizeof s,UI("МОДЕЛЬ %lu С"),(unsigned long)totals.modelRun);
     if(row==4){
       if(totals.confirmed)format(s,sizeof s,UI("АРХИВ ПОДТВ. %lu С"),(unsigned long)totals.confirmed);

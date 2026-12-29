@@ -161,13 +161,13 @@ void labels(byte id,uint32_t t){
     case 6:format(s,60,UI("%d°С"),airTarget);field(id,401,94,66,17,s,0,NAV,WH);break;
     case 7:if(enabled[0]&&validA(t)&&humidity>=0)format(s,60,UI("%d%%"),humidity);
       else copyText(s,UI("--"));field(id,389,118,71,24,s,1,NAV,WH);break;
-    case 8:field(id,218,150,130,24,alarm?"АВАРИЯ":waiting()?"ЖДУ ИК":preview?"ИМИТАЦИЯ":!running()?"ОЖИДАНИЕ":calc?"МОДЕЛЬ":"ИМИТАЦИЯ",0,WH,alarm?0xb800:running()&&proved&&!calc?RED:TEAL);break;
-    case 9:field(id,355,150,116,24,"ВЫХОД ВЫКЛ",0,WH,NAV);break;
-    case 10:format(s,60,UI("%d%%"),fan);field(id,0,125,51,23,s,1,BLUE,BG);break;
-    case 11:format(s,60,UI("%d%%"),pump);field(id,253,194,104,31,s,3,0xba40,BG);break;
+    case 8:field(id,218,150,130,24,alarm?"АВАРИЯ":waiting()?"ЖДУ ИК":!running()?"ОЖИДАНИЕ":demo?"МОДЕЛЬ":"ВЫХОДЫ ШИМ",0,WH,alarm?0xb800:TEAL);break;
+    case 9:field(id,355,150,116,24,"Д39 ВЫКЛ",0,WH,NAV);break;
+    case 10:format(s,60,UI("%d%%"),shownFan());field(id,0,125,51,23,s,1,BLUE,BG);break;
+    case 11:format(s,60,UI("%d%%"),shownPump());field(id,253,194,104,31,s,3,0xba40,BG);break;
     case 12:format(s,60,UI("%d%%"),mode==MAN?manualFanGoal():goalF);field(id,0,164,50,16,s,0,NAV,BG);break;
     case 13:format(s,60,UI("ЗАД. %d%%"),mode==MAN?manualPumpGoal():goalP);field(id,292,269,87,18,s,0,NAV,BG);break;
-    case 14:field(id,78,293,93,22,alarm?"АВАРИЯ":waiting()?"ЖДУ ИК":diag::waterBad?"ОШ. К":diag::airBad?"ОШ. А":running()&&calc&&limited?"ПРЕДЕЛ":proved?"ИК ДА":"ИК НЕТ",0,alarm?0xfb28:proved?0x67d5:GOLD,NAV);break;
+    case 14:field(id,78,293,93,22,alarm?"АВАРИЯ":waiting()?"ЖДУ ИК":diag::waterBad?"ОШ. К":diag::airBad?"ОШ. А":running()&&calc&&limited?"ПРЕДЕЛ":mode==MAN?"ИК ВНЕ РЕЖ.":proved?"ИК ДА":"ИК НЕТ",0,alarm?0xfb28:mode!=MAN&&proved?0x67d5:GOLD,NAV);break;
     case 15:field(id,244,293,75,22,aa==INT16_MIN?"--":aa<airTarget*10?"ДА":"НЕТ",0,GOLD,NAV);break;
     case 16:if(cutoff)format(s,60,UI("%d°С"),cutoff);else copyText(s,UI("--"));field(id,399,293,77,22,s,1,WH,NAV);break;
     case 17:
@@ -195,7 +195,7 @@ bool active(uint32_t t){
     return true;
   }
   if(!main)return false;
-  byte n=animations&&(mode==DEMO||(!preview&&proved))?rankNow():0;
+  byte n=animations&&(mode==DEMO||(mode==AUTO_VIEW&&proved))?rankNow():0;
   byte amount=animations&&pump?1+(pump-1)/34:0;
   if(prevValve!=0){valve();labels(9,t);prevValve=0;return true;}
   static byte next=0;

@@ -62,9 +62,11 @@ void transfers(){
   tick(4200);assert(clockMs>turnAt&&stage>=1&&!autoHandoff);
   int f=fan,p=pump;
   click(42);click(42);assert(mode==MAN&&running()&&fan==f&&pump==p&&began==started);
-  tick(200);assert(fan==f&&pump==p&&watching);
-  irLevel=1;tick(1);assert(alarm==3&&!running()&&!fan&&!pump);
-  click(31);pin[31]=0;tick(2001);pin[31]=1;tick(50);assert(!alarm);
+  tick(200);assert(fan==f&&pump==p&&!watching);
+  irLevel=1;tick(1);assert(!alarm&&running()&&fan==f&&pump==p);
+  click(42);click(42);assert(mode==MAN&&running()); // Live return to auto needs IR.
+  air10=-1;tick(1);assert(alarm==4&&!running()&&!fan&&!pump);
+  air10=180;tick(20);pin[31]=0;tick(2001);pin[31]=1;tick(50);assert(!alarm);
   mode=AUTO_VIEW;priorityWater=1;air10=180;irLevel=0;tick(510);
   click(30);assert(running());
   // Even with water priority, the existing air-data interlock stays active.

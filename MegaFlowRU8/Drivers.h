@@ -13,3 +13,27 @@ int rotation(byte clk, byte dt, byte index){
   }
   return 0;
 }
+
+// Applied command only. There is no speed, airflow or fuel-flow feedback.
+struct MotorOutput {
+  byte forwardPwm, reversePwm, rightEnable, leftEnable;
+  byte percent;
+
+  void apply(byte next){
+    if(next==percent)return;
+    if(!next){
+      digitalWrite(rightEnable,LOW);
+      digitalWrite(leftEnable,LOW);
+      digitalWrite(forwardPwm,LOW);
+      digitalWrite(reversePwm,LOW);
+    }else{
+      digitalWrite(reversePwm,LOW);
+      analogWrite(forwardPwm,(next*255U+50U)/100U);
+      if(!percent){
+        digitalWrite(rightEnable,HIGH);
+        digitalWrite(leftEnable,HIGH);
+      }
+    }
+    percent=next;
+  }
+};

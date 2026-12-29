@@ -23,8 +23,8 @@ void service(uint32_t now){
   static uint32_t last=0;
   if(now-last<1000UL)return;
   char frame[60];
-  int n=format(frame,sizeof frame,UI("@MF1 M%u S%u J%u A%u F%d P%d E0 R2"),
-    mode,byte(state),stage,alarm,fan,pump);
+  int n=format(frame,sizeof frame,UI("@MF1 M%u S%u J%u A%u F%d P%d E0 R2 OF%u OP%u"),
+    mode,byte(state),stage,alarm,fan,pump,fanOutput.percent,pumpOutput.percent);
   if(n>0&&n<int(sizeof frame)&&Serial.availableForWrite()>=n+2){Serial.println(frame);last=now;}
 }
 }

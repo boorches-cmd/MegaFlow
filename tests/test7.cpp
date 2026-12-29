@@ -24,14 +24,23 @@ int main(){
  for(int i=0;i<50;i++)turn(28,32);click(42);assert(fminPct==65);click(38);
  click(38);click(41);click(42);click(41);click(41);click(42);assert(page==SENS);click(41);click(42);click(41);click(42);
  assert(!enabled[1]&&mode==MAN);click(38);click(38);click(38);turn(26,27);turn(28,32);click(30);tick(300);assert(fan==5&&!pump);click(31);
- enabled[1]=true;tick(100);turn(28,32);click(30);assert(preview&&running());
- irLevel=0;tick(600);assert(preview&&watching);
- irLevel=1;tick(1);assert(alarm==3&&!running());tick(100);pin[31]=0;tick(2100);pin[31]=1;tick(200);
- turn(28,32);click(30);coolant4=320;tick(1);assert(alarm==2&&!running());coolant4=180;tick(100);pin[31]=0;tick(2100);pin[31]=1;tick(200);
- turn(28,32);irLevel=0;tick(600);click(30);assert(running()&&!preview);tick(2100);assert(pump==5);
- irLevel=1;tick(1);assert(alarm==3&&!running());tick(200);pin[31]=0;tick(2050);pin[31]=1;tick(200);assert(!alarm);
- irLevel=0;tick(600);turn(28,32);click(30);assert(running()&&!preview);coolant4=320;tick(1);assert(alarm==2);
- irLevel=1;coolant4=180;tick(20);pin[31]=0;tick(2050);pin[31]=1;tick(200);assert(!alarm);
+ enabled[1]=true;
+ // Manual estimates do not depend on IR polarity, enablement, or signal.
+ const int configuredPolarity=polarity;polarity=-1;enabled[2]=false;
+ tick(100);turn(28,32);click(30);tick(2200);
+ assert(running()&&pump==5&&!watching);
+ assert(config::valid(config::capture()));
+ assert(!selectRunMode(AUTO_VIEW,clockMs)&&mode==MAN);
+ click(31);
+ enabled[2]=true;polarity=configuredPolarity;
+ irLevel=1;tick(100);click(30);irLevel=0;tick(600);
+ assert(proved&&!watching);
+ irLevel=1;tick(1);assert(!alarm&&running());
+ irLevel=0;tick(600);coolant4=320;tick(1);assert(alarm==2&&!running());
+ coolant4=180;tick(100);pin[31]=0;tick(2100);pin[31]=1;tick(200);
+ assert(!alarm&&!running());
+ // Put IR low-confidence again for the automatic waiting and loss checks.
+ irLevel=1;tick(100);
  click(42);click(42);assert(mode==AUTO_VIEW);click(30);assert(waiting()&&stage==0&&!pump);tick(120000);assert(waiting()&&running());
  irLevel=0;tick(500);assert(waiting());tick(1);assert(stage==6&&!waiting());tick(120000);assert(running());
  irLevel=1;tick(1);assert(alarm==3&&!running());tick(100);pin[31]=0;tick(2100);pin[31]=1;tick(200);
@@ -44,8 +53,8 @@ int main(){
  air10=180;irLevel=1;tick(100);pin[31]=0;tick(2100);pin[31]=1;tick(200);
  mode=DEMO;click(30);assert(stage==6);testA=23;tick(1);assert(stage==1);tick(120000);assert(running());click(31);assert(!running());
  mode=MAN;manualF=25;manualP=0;irLevel=1;tick(100);click(30);tick(120000);assert(running()&&fan==25);click(31);
- manualP=20;click(30);tick(120000);assert(running()&&preview&&pump==20);click(31);
- irLevel=0;tick(600);click(30);assert(running()&&!preview);tick(61000);assert(running()&&pump==20);click(31);
+ manualP=20;click(30);tick(120000);assert(running()&&pump==20);click(31);
+ irLevel=0;tick(600);click(30);assert(running());tick(61000);assert(running()&&pump==20);click(31);
  for(int l=0;l<=75;l+=5)for(int h=l+25;h<=100;h+=5){
  assert(level(l,h,1)==l&&level(l,h,6)==h);
  for(int n=2;n<=6;n++)assert(level(l,h,n)%5==0&&level(l,h,n)>level(l,h,n-1));}

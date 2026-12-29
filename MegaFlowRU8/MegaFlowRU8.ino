@@ -1,4 +1,4 @@
-// Mega 2560. RU8.2. Только надзор и имитация. Все силовые выходы LOW.
+// Mega 2560. Рабочая копия RU8.2. Силовые выходы отключены при запуске.
 #include <Arduino.h>
 #include <avr/wdt.h>
 #include "ResetCause.h"
@@ -23,7 +23,7 @@ enum class State : byte { SelfTest, Standby, WaitIR, Simulating, Fault };
 State state=State::SelfTest;
 bool running(){return state==State::WaitIR || state==State::Simulating;}
 bool waiting(){return state==State::WaitIR;}
-bool watching=false,preview=false,keepIR=false;
+bool watching=false,keepTemperatureChecks=false;
 bool inheritedFan=false,inheritedPump=false;
 int transferFan=0,transferPump=0;
 int manualFanGoal(){return inheritedFan?transferFan:manualF;}
@@ -34,7 +34,16 @@ uint32_t litAt,resetAt,began,fanAt,pumpAt;
 const byte keys[]={38,40,41,42,30,43,29};
 constexpr byte stopPin=31;
 bool stopPressed(){return !digitalRead(stopPin);}
+MotorOutput fanOutput={5,6,22,23,0};
+MotorOutput pumpOutput={7,8,24,25,0};
 const byte outs[]={39,22,23,24,25,5,6,7,8};
+constexpr int minPumpPwm=10,maxPumpPwm=95;
+void disableOutputs(){
+  pumpOutput.apply(0);
+  fanOutput.apply(0);
+}
+int shownFan(){return mode==DEMO?fan:fanOutput.percent;}
+int shownPump(){return mode==DEMO?pump:pumpOutput.percent;}
 const char* note="";
 uint32_t noteAt;
 bool hasNote=false;
@@ -50,17 +59,19 @@ bool critical(){return enabled[1]&&enabled[2];}
 #include "History.h"
 void home(){page=HOME;cursor=0;edit=-1;hasNote=false;}
 void stopRun(){
+  disableOutputs();
   if(running()){
     stats::record(diag::Stop);
     diag::enqueue(diag::Stop);
     buzzer::play(buzzer::Stop,millis());
   }
-  watching=preview=keepIR=false;
+  watching=keepTemperatureChecks=false;
   inheritedFan=inheritedPump=autoHandoff=false;
   state=alarm?State::Fault:State::Standby;
   fan=pump=goalF=goalP=stage=0;
 }
 void trip(byte why){
+  disableOutputs();
   stats::record(diag::Fault);
   diag::enqueue(diag::Fault,why);
   alarm=why;stopRun();home();manualP=0;
@@ -69,8 +80,8 @@ void trip(byte why){
   resetReady=resetting=false;
 }
 void protection(uint32_t t){
-  bool signal=polarity>=0&&irLevel==polarity;
-  if(!signal){dark=polarity>=0;light=proved=false;}
+  bool signal=enabled[2]&&polarity>=0&&irLevel==polarity;
+  if(!signal){dark=enabled[2]&&polarity>=0;light=proved=false;}
   else if(dark){
     if(!light){litAt=t;light=true;}
     proved=t-litAt>=500UL;
@@ -78,19 +89,19 @@ void protection(uint32_t t){
   if(running() && mode!=DEMO){
     if(enabled[1] && cutoff && !validK(t))trip(1);
     else if(enabled[1] && cutoff && max(coolant4,waterValue())>=4*cutoff)trip(2);
-    else if(watching && !proved)trip(3);
-    else if((mode==AUTO_VIEW||keepIR)&&(!validA(t)||!validK(t)))trip(4);
-    else if(proved && (mode==AUTO_VIEW || manualPumpGoal()>0) && critical() && cutoff)watching=true;
+    else if(mode==AUTO_VIEW && watching && !proved)trip(3);
+    else if((mode==AUTO_VIEW||keepTemperatureChecks)&&(!validA(t)||!validK(t)))trip(4);
   }
   if(!alarm)return;
   bool clear=digitalRead(30);
+  bool irClear=!signal||(mode==MAN&&alarm!=3);
   int limit=diag::faultLimit?diag::faultLimit:cutoff;
   if(alarm==6)clear=false;
   // Code 7 is a legacy interlock record. A powered controller can only
   // acknowledge that record locally. Its actuator pins remain disabled.
   else if(alarm==5)clear=clear && testK<limit;
-  else if(alarm==4)clear=clear && validA(t) && validK(t) && max(coolant4,waterValue())<4*limit && !signal;
-  else if(alarm!=7)clear=clear&&(!enabled[1]||(validK(t)&&max(coolant4,waterValue())<4*limit))&&!signal;
+  else if(alarm==4)clear=clear && validA(t) && validK(t) && max(coolant4,waterValue())<4*limit && irClear;
+  else if(alarm!=7)clear=clear&&(!enabled[1]||(validK(t)&&max(coolant4,waterValue())<4*limit))&&irClear;
   if(!clear){resetReady=resetting=false;return;}
   if(digitalRead(stopPin)){resetReady=true;resetting=false;return;}
   if(!resetReady)return;
@@ -128,16 +139,11 @@ void startRun(uint32_t t){
   if(state!=State::Standby||page!=HOME||stopPressed())return;
   bool waitIR=false;
   if(mode==MAN){
-    if(!critical()&&!manualF){info(UI("НАСОС ЗАБЛОКИРОВАН"));return;}
+    if(!enabled[1]&&!manualF){info(UI("НАСОС ЗАБЛОКИРОВАН"));return;}
     if(!manualF&&!manualP){info(UI("ЗАДАЙТЕ ПРОЦЕНТЫ"));return;}
     if(enabled[1] && !cutoff){info(UI("ЗАДАЙТЕ ОТСЕЧКУ"));return;}
     if(enabled[1] && !validK(t)){trip(1);return;}
     if(enabled[1] && max(coolant4,waterValue())>=4*cutoff){trip(2);return;}
-    if(critical() && manualP){
-      if(!cutoff||polarity<0){info(UI("ЗАДАЙТЕ ЗАЩИТУ"));return;}
-      // Вид пуска фиксируется до СТОП. Сигнал не включает насос сам.
-      preview=!proved;
-    }
   }else{
     if(!cutoff||cutoff<=waterTarget){info(UI("ПРОВЕРЬТЕ ОТСЕЧКУ"));return;}
     if(mode==AUTO_VIEW&&polarity<0){info(UI("ЗАДАЙТЕ ПОЛЯРНОСТЬ"));return;}
@@ -150,9 +156,9 @@ void startRun(uint32_t t){
     if(!waitIR)calculate(t,mode==DEMO?testA*10:airValue(),k,true);
   }
   state=waitIR?State::WaitIR:State::Simulating;
-  watching=(mode==AUTO_VIEW || (mode==MAN && manualP>0)) && proved && critical() && cutoff;
+  watching=mode==AUTO_VIEW&&!waitIR;
   rampDone=false;hasNote=false;began=fanAt=pumpAt=t;
-  if(mode==MAN&&manualP&&critical())pump=60;
+  if(mode==MAN&&manualP&&enabled[1])pump=60;
   stats::record(diag::Start);
   diag::enqueue(diag::Start);
   buzzer::play(buzzer::Start,t);
@@ -180,7 +186,7 @@ bool selectRunMode(int next,uint32_t t){
     inheritedFan=inheritedPump=true;
     transferFan=fan;transferPump=pump;
     autoHandoff=false;rampDone=true;fanAt=pumpAt=t;
-    keepIR=watching;
+    keepTemperatureChecks=true;watching=false;
     stage=0;
   }
   mode=next;
@@ -211,9 +217,9 @@ void advance(uint32_t t){
     return;
   }
   goalF=manualFanGoal();goalP=manualPumpGoal();
-  if(!critical())goalP=0;
+  if(!enabled[1])goalP=0;
   if(!goalP){
-    pump=0;watching=keepIR;preview=false;
+    pump=0;
   }else if(!rampDone && t-began<=2000UL){
     uint32_t u=t-began;
     pump=(60UL*(2000-u)+goalP*u+1000)/2000;
@@ -224,10 +230,35 @@ void advance(uint32_t t){
   else if(t-fanAt>=80){fanAt=t;fan+=constrain(goalF-fan,-2,2);}
   if(!goalF&&!goalP&&!(inheritedFan&&inheritedPump))stopRun();
 }
+// Apply the physical envelope only after calculating and checking conditions.
+void applyPowerOutputs(uint32_t now){
+  if(stopPressed()&&running()){stopRun();home();return;}
+  if(alarm||state!=State::Simulating||(mode!=MAN&&mode!=AUTO_VIEW)){
+    disableOutputs();return;
+  }
+  if(enabled[1]){
+    if(!cutoff){stopRun();return;}
+    if(!validK(now)){trip(1);return;}
+    if(max(coolant4,waterValue())>=4*cutoff){trip(2);return;}
+  }
+  if(mode==AUTO_VIEW){
+    if(!critical()||cutoff<=waterTarget){stopRun();return;}
+    if(!proved){trip(3);return;}
+  }
+  if((mode==AUTO_VIEW||keepTemperatureChecks)&&(!enabled[0]||!validA(now))){trip(4);return;}
+  // The simulated 60% startup value must not exceed the selected target
+  // on the real pump. Zero always means off, outside the working envelope.
+  int demand=mode==MAN?min(pump,manualPumpGoal()):pump;
+  int appliedPump=enabled[1]&&demand>0?constrain(demand,minPumpPwm,maxPumpPwm):0;
+  if(!appliedPump)pumpOutput.apply(0);
+  fanOutput.apply(byte(constrain(fan,0,100)));
+  if(appliedPump)pumpOutput.apply(byte(appliedPump));
+}
 #include "Menu.h"
 #include "Telemetry.h"
 void setup(){
   for(byte p:outs){digitalWrite(p,LOW);pinMode(p,OUTPUT);}
+  fanOutput.percent=pumpOutput.percent=0;
   buzzer::begin();
   for(byte p:keys)pinMode(p,INPUT_PULLUP);
   const byte otherInputs[]={26,27,28,32,stopPin};
@@ -244,12 +275,14 @@ void setup(){
   wdt_enable(WDTO_1S);
 }
 void loop(){
-  wdt_reset();telemetry::trackLoop(micros());sample(millis(),enabled);uint32_t t=millis();
+  wdt_reset();telemetry::trackLoop(micros());
+  if(stopPressed()&&running()){stopRun();home();editing=false;}
+  sample(millis(),enabled);uint32_t t=millis();
   stats::tally(t);
   protection(t);controls(t);
-  // Recheck after UI processing before advancing the virtual request.
+  // Recheck after UI processing before advancing the request.
   if(stopPressed()&&running()){stopRun();home();editing=false;}
-  advance(t);stats::sampleState();
+  advance(t);applyPowerOutputs(millis());stats::sampleState();
   history::service(t);
   static bool storageTurn=false;
   storageTurn=!storageTurn;

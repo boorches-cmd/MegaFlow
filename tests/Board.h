@@ -17,11 +17,23 @@ void pinMode(int p,int m){
   direction[p]=m;
 }
 void digitalWrite(int p,int v){
+#ifdef TEST_ACTIVE_OUTPUTS
+  assert(!v||!powerOutput(p)||p==22||p==23||p==24||p==25);
+#else
   assert(!v||!powerOutput(p));
+#endif
   lowBeforeOutput[p]=v==LOW;
   pin[p]=v;
 }
-void analogWrite(int p,int v){assert(!v||!powerOutput(p));pin[p]=v;}
+void analogWrite(int p,int v){
+#ifdef TEST_ACTIVE_OUTPUTS
+  assert(!v||!powerOutput(p)||p==5||p==7);
+#else
+  assert(!v||!powerOutput(p));
+#endif
+  assert(v>=0&&v<=255);
+  pin[p]=v;
+}
 int digitalRead(int p){return pin[p];}
 int watchdogPeriod=-1;
 unsigned watchdogKicks=0;

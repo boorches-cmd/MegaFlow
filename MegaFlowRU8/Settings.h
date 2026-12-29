@@ -30,7 +30,7 @@ bool valid(const Values& v){
     v.air>=1 && v.air<=50 && v.water>=1 && v.water<=119 &&
     v.limit<=120 && v.irCode<=2 && v.sensors<=7 && v.selected<=DEMO &&
     (v.selected!=AUTO_VIEW || v.sensors==7) &&
-    (!v.manualOil || (v.sensors&6)==6) &&
+    (!v.manualOil || (v.sensors&2)!=0) &&
     percent(v.manualAir) && percent(v.manualOil) &&
     percent(v.fLo) && percent(v.fHi) && v.fHi-v.fLo>=MIN_SPAN &&
     percent(v.pLo) && percent(v.pHi) && v.pHi-v.pLo>=MIN_SPAN;

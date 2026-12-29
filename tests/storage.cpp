@@ -35,6 +35,12 @@ void migration(){
   airTrim=-4;waterTrim=3;nightMode=1;animations=0;buzzer::keySound=0;buzzer::buzzerType=2;
   service(1);service(30001);finishWrite(30001);setup();
   assert(airTrim==-4&&waterTrim==3&&nightMode&&!animations&&!buzzer::keySound&&buzzer::buzzerType==2);
+  EEPROM=MockEEPROM{};setup();
+  mode=MAN;enabled[2]=false;polarity=-1;manualP=25;
+  service(0);service(30000);finishWrite(30000);
+  setup();
+  assert(mode==MAN&&!enabled[2]&&polarity==-1&&manualP==25&&!running());
+
 
 }
 int main(){
