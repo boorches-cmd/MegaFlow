@@ -1,0 +1,158 @@
+// Mega 2560. RU7.0. Только надзор и имитация. Все силовые выходы LOW.
+#include <Arduino.h>
+#include <avr/wdt.h>
+#include "Panel.h"
+#include "Sensors.h"
+#include "Drivers.h"
+int airTarget=22,waterTarget=60,cutoff=0,polarity=-1;
+int fminPct=10,fmaxPct=90,pminPct=10,pmaxPct=90;
+#include "Stages.h"
+bool enabled[3]={true,true,true};
+const byte HOME=0, MENU=1, TEMPS=2, LIMITS=3, SENS=4, TABLE=5;
+const byte MAN=0,AUTO_VIEW=1,DEMO=2;
+byte mode=MAN,page=HOME,cursor=0,alarm=0;
+int edit=-1,manualF=0,manualP=0,fan=0,pump=0,goalF=0,goalP=0;
+int testA=18,testK=45;
+bool rampDone=false;
+enum class State : byte { SelfTest, Standby, WaitIR, Simulating, Fault };
+State state=State::SelfTest;
+bool running(){return state==State::WaitIR || state==State::Simulating;}
+bool waiting(){return state==State::WaitIR;}
+bool watching=false,preview=false;
+bool dark=false,light=false,proved=false;
+bool resetReady=false,resetting=false;
+uint32_t litAt,resetAt,began,fanAt,pumpAt;
+const byte keys[]={38,40,41,42,30};
+const byte outs[]={39,22,23,24,25,5,6,7,8};
+const char* note="";
+uint32_t noteAt;
+bool hasNote=false;
+void info(const char* x){note=x;noteAt=millis();hasNote=true;}
+#include "Settings.h"
+bool validK(uint32_t t){return kRead&&coolant4>0&&t-lastK<800UL;}
+bool validA(uint32_t t){return air10>=0&&t-lastAir<3500UL;}
+bool critical(){return enabled[1]&&enabled[2];}
+void home(){page=HOME;cursor=0;edit=-1;hasNote=false;}
+void stopRun(){
+  watching=preview=false;
+  state=alarm?State::Fault:State::Standby;
+  fan=pump=goalF=goalP=stage=0;
+}
+void trip(byte why){
+  alarm=why;stopRun();home();manualP=0;
+  resetReady=resetting=false;
+}
+void protection(uint32_t t){
+  bool signal=polarity>=0&&irLevel==polarity;
+  if(!signal){dark=polarity>=0;light=proved=false;}
+  else if(dark){
+    if(!light){litAt=t;light=true;}
+    proved=t-litAt>=500UL;
+  }
+  if(running() && mode!=DEMO){
+    if(enabled[1] && cutoff && !validK(t))trip(1);
+    else if(enabled[1] && cutoff && coolant4>=4*cutoff)trip(2);
+    else if(watching && !proved)trip(3);
+    else if(proved && (mode==AUTO_VIEW || manualP>0) && critical() && cutoff)watching=true;
+  }
+  if(!alarm)return;
+  bool clear=digitalRead(30)&&digitalRead(29);
+  if(alarm==5)clear=clear && testK<cutoff;
+  else if(alarm==4)clear=clear && validA(t) && validK(t) && coolant4<4*cutoff && !signal;
+  else clear=clear&&(!enabled[1]||(validK(t)&&coolant4<4*cutoff))&&!signal;
+  if(!clear){resetReady=resetting=false;return;}
+  if(digitalRead(31)){resetReady=true;resetting=false;return;}
+  if(!resetReady)return;
+  if(!resetting){resetting=true;resetAt=t;}
+  if(t-resetAt>=2000){alarm=0;stopRun();home();}
+}
+// Событие только после отпускания и нового нажатия. Зажатая при сбросе кнопка игнорируется.
+bool keyEvent(byte i,uint32_t t){
+  static bool raw[5]={},armed[5]={};
+  static uint32_t at[5]={};
+  bool down=!digitalRead(keys[i]);
+  if(i==4 && (alarm||page!=HOME||!digitalRead(31)||!digitalRead(29))){
+    armed[i]=false;raw[i]=down;at[i]=t;return false;
+  }
+  if(raw[i]!=down){raw[i]=down;at[i]=t;}
+  if(t-at[i]<30)return false;
+  if(!down){armed[i]=true;return false;}
+  if(!armed[i])return false;
+  armed[i]=false;return true;
+}
+void startRun(uint32_t t){
+  if(state!=State::Standby||page!=HOME||!digitalRead(31)||!digitalRead(29))return;
+  bool waitIR=false;
+  if(mode==MAN){
+    if(!critical()&&!manualF){info("НАСОС ЗАБЛОКИРОВАН");return;}
+    if(!manualF&&!manualP){info("ЗАДАЙТЕ ПРОЦЕНТЫ");return;}
+    if(enabled[1] && !cutoff){info("ЗАДАЙТЕ ОТСЕЧКУ");return;}
+    if(enabled[1] && !validK(t)){trip(1);return;}
+    if(enabled[1] && coolant4>=4*cutoff){trip(2);return;}
+    if(critical() && manualP){
+      if(!cutoff||polarity<0){info("ЗАДАЙТЕ ЗАЩИТУ");return;}
+      // Вид пуска фиксируется до СТОП. Сигнал не включает насос сам.
+      preview=!proved;
+    }
+  }else{
+    if(!cutoff||cutoff<=waterTarget){info("ПРОВЕРЬТЕ ОТСЕЧКУ");return;}
+    if(mode==AUTO_VIEW&&polarity<0){info("ЗАДАЙТЕ ПОЛЯРНОСТЬ");return;}
+    if(mode==AUTO_VIEW&&(!validA(t)||!validK(t)||!enabled[0]||!critical())){
+      info("ПРОВЕРЬТЕ ДАТЧИКИ");return;
+    }
+    int k=mode==DEMO?testK*4:coolant4;
+    if(k>=4*cutoff){trip(mode==DEMO?5:2);return;}
+    waitIR=mode==AUTO_VIEW&&!proved;
+    if(!waitIR)calculate(t,mode==DEMO?testA*10:air10,k,true);
+  }
+  state=waitIR?State::WaitIR:State::Simulating;
+  watching=(mode==AUTO_VIEW || (mode==MAN && manualP>0)) && proved && critical() && cutoff;
+  rampDone=false;hasNote=false;began=fanAt=pumpAt=t;
+  if(mode==MAN&&manualP&&critical())pump=60;
+}
+void advance(uint32_t t){
+  if(!running())return;
+  if(mode!=MAN){
+    if(mode==AUTO_VIEW&&polarity<0){info("ЗАДАЙТЕ ПОЛЯРНОСТЬ");return;}
+    if(mode==AUTO_VIEW&&(!validA(t)||!validK(t))){trip(4);return;}
+    int k=mode==DEMO?testK*4:coolant4;
+    if(k>=cutoff*4){trip(mode==DEMO?5:2);return;}
+    if(waiting()){
+      if(!proved)return;
+      state=State::Simulating;watching=true;
+      calculate(t,air10,k,true);
+    }
+    calculate(t,mode==DEMO?testA*10:air10,k,false);
+    fan=goalF=level(fminPct,fmaxPct,stage);
+    pump=goalP=level(pminPct,pmaxPct,stage);
+    return;
+  }
+  goalF=manualF;goalP=manualP;
+  if(!critical())goalP=0;
+  if(!goalP){
+    pump=0;watching=preview=false;
+  }else if(!rampDone && t-began<=2000UL){
+    uint32_t u=t-began;
+    pump=(60UL*(2000-u)+goalP*u+1000)/2000;
+  }else if(t-pumpAt>=80){
+    rampDone=true;pumpAt=t;pump+=constrain(goalP-pump,-2,2);
+  }
+  if(!goalF)fan=0;
+  else if(t-fanAt>=80){fanAt=t;fan+=constrain(goalF-fan,-2,2);}
+  if(!goalF&&!goalP)stopRun();
+}
+#include "Menu.h"
+void setup(){
+  for(byte p:outs){digitalWrite(p,LOW);pinMode(p,OUTPUT);}
+  for(byte p:keys)pinMode(p,INPUT_PULLUP);
+  for(byte p=26;p<=32;p++)pinMode(p,INPUT_PULLUP);
+  Serial.begin(115200);sensorsBegin();lcd::init();
+  config::load();
+  pinMode(IR,polarity==1?INPUT:INPUT_PULLUP);
+  stopRun();
+  wdt_enable(WDTO_1S);
+}
+void loop(){
+  wdt_reset();sample(millis(),enabled);uint32_t t=millis();
+  protection(t);controls(t);advance(t);config::service(t);render(t);
+}
