@@ -1,12 +1,13 @@
 #pragma once
 const char* modes[]={"РУЧНОЙ","АВТО РАСЧЕТ","МОДЕЛЬ"};
-const char* menuNames[]={"РЕЖИМ","ТЕМПЕРАТУРЫ","ПРЕДЕЛЫ","ДАТЧИКИ","ШЕСТЬ СТУПЕНЕЙ","РЕГУЛИРОВАНИЕ","СЕРВИС"};
+const char* menuNames[]={"РЕЖИМ","ТЕМПЕРАТУРЫ","ПРЕДЕЛЫ","ДАТЧИКИ","ШЕСТЬ СТУПЕНЕЙ","РЕГУЛИРОВАНИЕ","СЕРВИС","ЖУРНАЛ"};
 const char* temps[]={"ВОЗДУХ","АНТИФРИЗ","ОТСЕЧКА","ИК ЦИФ"};
 const char* bounds[]={"ВЕНТ МИН","ВЕНТ МАКС","НАСОС МИН","НАСОС МАКС"};
 const char* sensors[]={"ВОЗДУХ","АНТИФРИЗ","ИК"};
-const char* causes[]={"","ОШИБКА ТЕРМОПАРЫ","ПЕРЕГРЕВ","НЕТ ИК","МОДЕЛЬ / НЕТ ДАННЫХ","МОДЕЛЬ / ПЕРЕГРЕВ"};
+const char* causes[]={"","ОШИБКА ТЕРМОПАРЫ","ПЕРЕГРЕВ","НЕТ ИК","МОДЕЛЬ / НЕТ ДАННЫХ","МОДЕЛЬ / ПЕРЕГРЕВ","ПАМЯТЬ АВАРИЙ","ВНЕШНЯЯ БЛОКИРОВКА"};
 int* settings[]={&airTarget,&waterTarget,&cutoff,&polarity,&fminPct,&fmaxPct,&pminPct,&pmaxPct};
 bool editing=false;
+int journalAge=0;
 const char* regulation[]={"ПРИОРИТЕТ","ГИСТ. ВОЗДУХ","ГИСТ. АНТИФРИЗ","ИНТЕРВАЛ"};
 int* regValues[]={&priorityWater,&airBand,&waterBand,&intervalSec};
 int getValue(){
@@ -52,6 +53,8 @@ void saveEdit(uint32_t t){
 void controls(uint32_t t){
   int a=rotation(26,27,0),b=rotation(28,32,1);
   bool back=keyEvent(0,t),up=keyEvent(1,t),down=keyEvent(2,t),ok=keyEvent(3,t),go=keyEvent(4,t);
+  if(alarm&&ok)buzzer::acknowledge();
+  if(!alarm&&(back||up||down||ok||go))buzzer::play(buzzer::Key,t);
   // Виртуальную температуру нужно уметь снизить при аварии модели.
   if(alarm==5 && mode==DEMO)testK=constrain(testK+b,0,120);
   if(!digitalRead(31)||!digitalRead(29)||alarm){
@@ -93,10 +96,18 @@ void controls(uint32_t t){
     if(go)startRun(t);
     return;
   }
+  if(page==JOURNAL){
+    if(ok){
+      if(editing){diag::enqueue(diag::Cleared);journalAge=0;}
+      editing=!editing;
+    }
+    if(!editing)journalAge=constrain(journalAge+a+b+int(down)-int(up),0,diag::capacity-1);
+    return;
+  }
   if(page==SERVICE){
     if(ok){
       if(running())info("СНАЧАЛА СТОП");
-      else {mode=mode==DEMO?MAN:DEMO;home();}
+      else {selectRunMode(mode==DEMO?MAN:DEMO,t);home();}
     }
     return;
   }
@@ -107,7 +118,7 @@ void controls(uint32_t t){
     if(ok&&edit>=0)saveEdit(t);
     return;
   }
-  int count=page==MENU?7:page==SENS?3:4;
+  int count=page==MENU?8:page==SENS?3:4;
   cursor=(cursor+count+a+d)%count;
   if(page==MENU && cursor && ok){
     page=cursor+1;cursor=0;
@@ -159,10 +170,25 @@ void render(uint32_t t){
         else if(!cutoff||polarity<0)strcpy(s,"ЗАЩИТА НЕ НАСТРОЕНА");
         else snprintf(s,sizeof s,"СТЕНД / ОТСЕЧКА %d °С",cutoff);break;
       default:if(alarm)strcpy(s,resetReady?"СБРОС / СТОП НА 2 С":"УСТРАНИТЕ ПРИЧИНУ");
-        else if(config::failed)strcpy(s,"ОШИБКА ЗАПИСИ");
+        else if(config::failed||diag::journalError)strcpy(s,"ОШИБКА ЗАПИСИ");
+        else if(diag::waterBad)strcpy(s,"ОШИБКА АНТИФРИЗА");
+        else if(diag::airBad)strcpy(s,"ПРОВЕРЬТЕ ДАТЧИК ВОЗДУХА");
         else if(config::dirty||config::step)strcpy(s,"ОЖИДАНИЕ ЗАПИСИ");
         else if(running())strcpy(s,"ВЫХОДЫ ВЫКЛ");
         else strcpy(s,"МЕНЮ / КНОПКА 38");
+    }
+  }else if(page==JOURNAL){
+    diag::Entry entry;
+    bool found=diag::entryAt(journalAge,entry);
+    if(row==0)strcpy(s,"ЖУРНАЛ СОБЫТИЙ");
+    else if(row==7)strcpy(s,editing?"ОК / УДАЛИТЬ ЖУРНАЛ":"ОК / ОЧИСТИТЬ");
+    else if(row==1)strcpy(s,found?diag::eventText(entry.code):"НЕТ ЗАПИСИ");
+    else if(found){
+      if(row==2)snprintf(s,sizeof s,"НОМЕР %lu / КОД %u",(unsigned long)entry.seq,entry.detail);
+      if(row==3)snprintf(s,sizeof s,"ОБЩАЯ %lu С",(unsigned long)entry.total);
+      if(row==4)snprintf(s,sizeof s,"ОТ ПУСКА %lu С",(unsigned long)entry.uptime);
+      if(row==5)snprintf(s,sizeof s,"А %d / К %d",entry.air,entry.water);
+      if(row==6)snprintf(s,sizeof s,"%s / %u",modes[entry.mode],entry.stage);
     }
   }else if(row==0){
     strcpy(s,page==MENU?"МЕНЮ":page==TEMPS?"ТЕМПЕРАТУРЫ И ЗАЩИТА":page==LIMITS?"ПРЕДЕЛЫ СТУПЕНЕЙ":page==SENS?"ДАТЧИКИ":page==REG?"РЕГУЛИРОВАНИЕ":page==SERVICE?"СЕРВИС / БЕЗ ВЫХОДОВ":"СТУПЕНЬ   ВЕНТ   НАСОС");

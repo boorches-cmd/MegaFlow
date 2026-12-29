@@ -1,4 +1,4 @@
-// Mega 2560. RU7.1. Только надзор и имитация. Все силовые выходы LOW.
+// Mega 2560. RU7.2. Только надзор и имитация. Все силовые выходы LOW.
 #include <Arduino.h>
 #include <avr/wdt.h>
 #include "Panel.h"
@@ -8,7 +8,7 @@ int airTarget=22,waterTarget=60,cutoff=0,polarity=-1;
 int fminPct=10,fmaxPct=90,pminPct=10,pmaxPct=90;
 #include "Stages.h"
 bool enabled[3]={true,true,true};
-const byte HOME=0, MENU=1, TEMPS=2, LIMITS=3, SENS=4, TABLE=5, REG=6, SERVICE=7;
+const byte HOME=0, MENU=1, TEMPS=2, LIMITS=3, SENS=4, TABLE=5, REG=6, SERVICE=7, JOURNAL=8;
 const byte MAN=0,AUTO_VIEW=1,DEMO=2;
 byte mode=MAN,page=HOME,cursor=0,alarm=0;
 int edit=-1,manualF=0,manualP=0,fan=0,pump=0,goalF=0,goalP=0;
@@ -36,15 +36,23 @@ void info(const char* x){note=x;noteAt=millis();hasNote=true;}
 bool validK(uint32_t t){return kRead&&coolant4>0&&t-lastK<800UL;}
 bool validA(uint32_t t){return air10>=0&&t-lastAir<3500UL;}
 bool critical(){return enabled[1]&&enabled[2];}
+#include "Diagnostics.h"
 void home(){page=HOME;cursor=0;edit=-1;hasNote=false;}
 void stopRun(){
+  if(running()){
+    diag::enqueue(diag::Stop);
+    buzzer::play(buzzer::Stop,millis());
+  }
   watching=preview=keepIR=false;
   inheritedFan=inheritedPump=autoHandoff=false;
   state=alarm?State::Fault:State::Standby;
   fan=pump=goalF=goalP=stage=0;
 }
 void trip(byte why){
+  diag::enqueue(diag::Fault,why);
   alarm=why;stopRun();home();manualP=0;
+  if(!diag::persistAlarm(why,byte(cutoff)))alarm=6;
+  buzzer::clear();buzzer::play(buzzer::Fault,millis());
   resetReady=resetting=false;
 }
 void protection(uint32_t t){
@@ -63,14 +71,21 @@ void protection(uint32_t t){
   }
   if(!alarm)return;
   bool clear=digitalRead(30)&&digitalRead(29);
-  if(alarm==5)clear=clear && testK<cutoff;
-  else if(alarm==4)clear=clear && validA(t) && validK(t) && coolant4<4*cutoff && !signal;
-  else clear=clear&&(!enabled[1]||(validK(t)&&coolant4<4*cutoff))&&!signal;
+  int limit=diag::faultLimit?diag::faultLimit:cutoff;
+  if(alarm==6)clear=false;
+  else if(alarm==5)clear=clear && testK<limit;
+  else if(alarm==4)clear=clear && validA(t) && validK(t) && coolant4<4*limit && !signal;
+  else clear=clear&&(!enabled[1]||(validK(t)&&coolant4<4*limit))&&!signal;
   if(!clear){resetReady=resetting=false;return;}
   if(digitalRead(31)){resetReady=true;resetting=false;return;}
   if(!resetReady)return;
   if(!resetting){resetting=true;resetAt=t;}
-  if(t-resetAt>=2000){alarm=0;stopRun();home();}
+  if(t-resetAt>=2000){
+    if(!diag::persistAlarm(0,0)){alarm=6;return;}
+    diag::enqueue(diag::Reset,alarm);
+    alarm=0;stopRun();home();
+    buzzer::clear();buzzer::play(buzzer::Reset,t);
+  }
 }
 // Событие только после отпускания и нового нажатия. Зажатая при сбросе кнопка игнорируется.
 bool keyEvent(byte i,uint32_t t){
@@ -115,10 +130,12 @@ void startRun(uint32_t t){
   watching=(mode==AUTO_VIEW || (mode==MAN && manualP>0)) && proved && critical() && cutoff;
   rampDone=false;hasNote=false;began=fanAt=pumpAt=t;
   if(mode==MAN&&manualP&&critical())pump=60;
+  diag::enqueue(diag::Start);
+  buzzer::play(buzzer::Start,t);
 }
 bool selectRunMode(int next,uint32_t t){
   if(next==mode)return true;
-  if(!running()){mode=next;return true;}
+  if(!running()){mode=next;diag::enqueue(diag::Mode);return true;}
   if(waiting() || mode==DEMO || next==DEMO){
     info("СНАЧАЛА СТОП");return false;
   }
@@ -143,6 +160,7 @@ bool selectRunMode(int next,uint32_t t){
     stage=0;
   }
   mode=next;
+  diag::enqueue(diag::Mode);
   return true;
 }
 void advance(uint32_t t){
@@ -190,10 +208,11 @@ void setup(){
   Serial.begin(115200);sensorsBegin();lcd::init();
   config::load();
   pinMode(IR,polarity==1?INPUT:INPUT_PULLUP);
+  diag::load();
   stopRun();
   wdt_enable(WDTO_1S);
 }
 void loop(){
   wdt_reset();sample(millis(),enabled);uint32_t t=millis();
-  protection(t);controls(t);advance(t);config::service(t);render(t);
+  protection(t);controls(t);advance(t);diag::service(t);if(storage::ready())config::service(t);render(t);
 }
