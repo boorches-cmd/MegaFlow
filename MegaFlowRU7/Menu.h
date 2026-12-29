@@ -1,21 +1,28 @@
 #pragma once
 const char* modes[]={"РУЧНОЙ","АВТО РАСЧЕТ","МОДЕЛЬ"};
-const char* menuNames[]={"РЕЖИМ","ТЕМПЕРАТУРЫ","ПРЕДЕЛЫ","ДАТЧИКИ","ШЕСТЬ СТУПЕНЕЙ","НА ГЛАВНУЮ"};
+const char* menuNames[]={"РЕЖИМ","ТЕМПЕРАТУРЫ","ПРЕДЕЛЫ","ДАТЧИКИ","ШЕСТЬ СТУПЕНЕЙ","РЕГУЛИРОВАНИЕ","СЕРВИС"};
 const char* temps[]={"ВОЗДУХ","АНТИФРИЗ","ОТСЕЧКА","ИК ЦИФ"};
 const char* bounds[]={"ВЕНТ МИН","ВЕНТ МАКС","НАСОС МИН","НАСОС МАКС"};
 const char* sensors[]={"ВОЗДУХ","АНТИФРИЗ","ИК"};
 const char* causes[]={"","ОШИБКА ТЕРМОПАРЫ","ПЕРЕГРЕВ","НЕТ ИК","МОДЕЛЬ / НЕТ ДАННЫХ","МОДЕЛЬ / ПЕРЕГРЕВ"};
 int* settings[]={&airTarget,&waterTarget,&cutoff,&polarity,&fminPct,&fmaxPct,&pminPct,&pmaxPct};
 bool editing=false;
+const char* regulation[]={"ПРИОРИТЕТ","ГИСТ. ВОЗДУХ","ГИСТ. АНТИФРИЗ","ИНТЕРВАЛ"};
+int* regValues[]={&priorityWater,&airBand,&waterBand,&intervalSec};
 int getValue(){
   if(page==MENU)return mode;
   if(page==SENS)return enabled[cursor];
+  if(page==REG)return *regValues[cursor];
   return *settings[(page==TEMPS?0:4)+cursor];
 }
 void changeEdit(int d){
   if(!d)return;
-  if(page==MENU){edit=constrain(edit+d,0,2);return;}
+  if(page==MENU){edit=constrain(edit+d,0,1);return;}
   if(page==SENS){edit=constrain(edit+d,0,1);return;}
+  if(page==REG){
+    int hi[]={1,airTarget,waterTarget,255};
+    edit=constrain(edit+d,cursor==0?0:1,hi[cursor]);return;
+  }
   if(page==TEMPS){
     int hi[]={50,119,120,1};
     edit=constrain(edit+d,cursor==3?0:1,hi[cursor]);return;
@@ -24,15 +31,19 @@ void changeEdit(int d){
   if(cursor%2)edit=constrain(edit+POWER_STEP*d,other+MIN_SPAN,100);
   else edit=constrain(edit+POWER_STEP*d,0,other-MIN_SPAN);
 }
-void saveEdit(){
+void saveEdit(uint32_t t){
   if(page==MENU){
     if(edit==AUTO_VIEW&&(!critical()||!enabled[0])){info("ВКЛЮЧИТЕ ДАТЧИКИ");return;}
-    mode=edit;
+    if(!selectRunMode(edit,t))return;
+    editing=false;hasNote=false;return;
   }else if(page==SENS){
     enabled[cursor]=edit;
     if(!edit){mode=MAN;manualF=manualP=0;}
+  }else if(page==REG){
+    *regValues[cursor]=edit;
   }else{
     *settings[(page==TEMPS?0:4)+cursor]=edit;
+    airBand=min(airBand,airTarget);waterBand=min(waterBand,waterTarget);
     if(page==TEMPS&&cursor==3)pinMode(IR,polarity==0?INPUT_PULLUP:INPUT);
   }
   dark=proved=light=false;
@@ -55,7 +66,23 @@ void controls(uint32_t t){
     return;
   }
   if(page==HOME){
+    if(editing){
+      if(!hasNote){editing=false;return;}
+      if(ok){
+        if(selectRunMode(edit,t))hasNote=false;
+        editing=false;
+      }
+      return;
+    }
+    if(ok&&mode!=DEMO){
+      edit=mode==MAN?AUTO_VIEW:MAN;
+      editing=true;
+      info(edit==MAN?"ОК / РУЧНОЙ":"ОК / АВТО РАСЧЕТ");
+      return;
+    }
     if(mode==MAN){
+      if(a&&inheritedFan){manualF=(transferFan+2)/5*5;inheritedFan=false;}
+      if(b&&inheritedPump){manualP=(transferPump+2)/5*5;inheritedPump=false;}
       manualF=constrain(manualF+POWER_STEP*a,0,100);
       if(!critical()){manualP=0;if(b)info("НАСОС ЗАБЛОКИРОВАН");}
       else if(!running()||manualP>0)manualP=constrain(manualP+POWER_STEP*b,0,100);
@@ -66,22 +93,28 @@ void controls(uint32_t t){
     if(go)startRun(t);
     return;
   }
+  if(page==SERVICE){
+    if(ok){
+      if(running())info("СНАЧАЛА СТОП");
+      else {mode=mode==DEMO?MAN:DEMO;home();}
+    }
+    return;
+  }
   if(page==TABLE){if(ok){page=MENU;cursor=4;}return;}
   int d=(down?1:0)-(up?1:0);
   if(editing){
     changeEdit(a+b-d);
-    if(ok&&edit>=0)saveEdit();
+    if(ok&&edit>=0)saveEdit(t);
     return;
   }
-  int count=page==MENU?6:page==SENS?3:4;
+  int count=page==MENU?7:page==SENS?3:4;
   cursor=(cursor+count+a+d)%count;
   if(page==MENU && cursor && ok){
-    if(cursor==5)home();
-    else{page=cursor+1;cursor=0;}
+    page=cursor+1;cursor=0;
     return;
   }
   if((ok||b) && !(page==MENU&&cursor)){
-    if(running()){info("СНАЧАЛА СТОП");return;}
+    if(running()&&page!=MENU){info("СНАЧАЛА СТОП");return;}
     edit=getValue();editing=true;changeEdit(b);
   }
 }
@@ -97,7 +130,7 @@ void render(uint32_t t){
   if(prev!=page){row=0;prev=page;}
   if(t-last<17)return;
   last=t;
-  char s[70]={},a[16],k[18];uint16_t color=0xffff;
+  char s[90]={},a[16],k[18];uint16_t color=0xffff;
   if(!enabled[0])strcpy(a,"ВЫКЛ");
   else if(!validA(t))strcpy(a,"ОШИБКА");
   else snprintf(a,sizeof a,"%d.%d °С",air10/10,air10%10);
@@ -116,8 +149,8 @@ void render(uint32_t t){
         else snprintf(s,sizeof s,"%s / %s",modes[mode],running()?"ИМИТАЦИЯ":"СТОП");break;
       case 1:snprintf(s,sizeof s,"ВОЗДУХ %s / %d",a,airTarget);break;
       case 2:snprintf(s,sizeof s,"АНТИФРИЗ %s / %d",k,waterTarget);break;
-      case 3:snprintf(s,sizeof s,"ВЕНТИЛЯТОР %3d%% / %3d%%",fan,mode==MAN?manualF:goalF);color=0x07ff;break;
-      case 4:snprintf(s,sizeof s,preview?"ИМИТАЦИЯ   %3d%% / %3d%%":"НАСОС      %3d%% / %3d%%",pump,mode==MAN?manualP:goalP);color=0xfd20;break;
+      case 3:snprintf(s,sizeof s,"ВЕНТИЛЯТОР %3d%% / %3d%%",fan,mode==MAN?manualFanGoal():goalF);color=0x07ff;break;
+      case 4:snprintf(s,sizeof s,preview?"ИМИТАЦИЯ   %3d%% / %3d%%":"НАСОС      %3d%% / %3d%%",pump,mode==MAN?manualPumpGoal():goalP);color=0xfd20;break;
       case 5:if(mode!=MAN)snprintf(s,sizeof s,"СТУПЕНЬ %d / 6",stage);
         else snprintf(s,sizeof s,"ИК %s / РЕЛЕ ВЫКЛ",!enabled[2]?"ВЫКЛ":proved?"ДА":"НЕТ");break;
       case 6:if(preview)strcpy(s,"ВЫХОД НАСОСА ВЫКЛ");
@@ -132,7 +165,16 @@ void render(uint32_t t){
         else strcpy(s,"МЕНЮ / КНОПКА 38");
     }
   }else if(row==0){
-    strcpy(s,page==MENU?"МЕНЮ":page==TEMPS?"ТЕМПЕРАТУРЫ И ЗАЩИТА":page==LIMITS?"ПРЕДЕЛЫ СТУПЕНЕЙ":page==SENS?"ДАТЧИКИ":"СТУПЕНЬ   ВЕНТ   НАСОС");
+    strcpy(s,page==MENU?"МЕНЮ":page==TEMPS?"ТЕМПЕРАТУРЫ И ЗАЩИТА":page==LIMITS?"ПРЕДЕЛЫ СТУПЕНЕЙ":page==SENS?"ДАТЧИКИ":page==REG?"РЕГУЛИРОВАНИЕ":page==SERVICE?"СЕРВИС / БЕЗ ВЫХОДОВ":"СТУПЕНЬ   ВЕНТ   НАСОС");
+  }else if(page==SERVICE){
+    if(row==1)strcpy(s,mode==DEMO?"ОК / ВЫЙТИ ИЗ МОДЕЛИ":"ОК / ВКЛЮЧИТЬ МОДЕЛЬ");
+    else if(row==2)snprintf(s,sizeof s,"ВОЗДУХ %s",a);
+    else if(row==3)snprintf(s,sizeof s,"АНТИФРИЗ %s",k);
+    else if(row==4)snprintf(s,sizeof s,"ИК АН %d / ЦИФ %d",irRaw,irLevel);
+  }else if(row==7 && page==MENU){
+    byte i=row-1;
+    strcpy(s,menuNames[i]);
+    if(cursor==i)color=0x07e0;
   }else if(row==7){
     strcpy(s,running()?"ПРОСМОТР / СТОП 31":editing?"ОК ПРИМЕНИТЬ / НАЗАД":"ОК ВЫБОР / НАЗАД");
   }else if(page==TABLE){
@@ -145,6 +187,12 @@ void render(uint32_t t){
     if(page==MENU){
       if(!i)snprintf(s,sizeof s,"РЕЖИМ / %s",modes[editing?edit:mode]);
       else strcpy(s,menuNames[i]);
+    }else if(page==REG&&i<4){
+      int value=sel&&editing?edit:*regValues[i];
+      if(i==0)snprintf(s,sizeof s,"%s / %s",regulation[i],value?"АНТИФРИЗ":"ВОЗДУХ");
+      else snprintf(s,sizeof s,"%s / %d %s",regulation[i],value,i==3?"С":"°С");
+    }else if(page==REG){
+      // No extra rows in this settings page.
     }else if(page==SENS){
       if(i<3)snprintf(s,sizeof s,"%s / %s",sensors[i],(sel&&editing?edit:enabled[i])?"ВКЛ":"ВЫКЛ");
       else if(i==3)snprintf(s,sizeof s,"ВОЗДУХ %s",a);

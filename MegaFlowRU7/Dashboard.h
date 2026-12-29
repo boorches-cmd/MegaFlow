@@ -141,7 +141,7 @@ void labels(byte id,uint32_t t){
   byte rn=mode==MAN?rankNow():stage;
   const bool open=false;
   switch(id){
-    case 0:field(id,201,7,67,19,"РУ7.0",0,0x87ff,0x224c);break;
+    case 0:field(id,201,7,67,19,"РУ7.1",0,0x87ff,0x224c);break;
     case 1:snprintf(s,60,"СТУП. %d / 6",rn);field(id,272,6,76,21,s,0,WH,NAV);break;
     case 2:field(id,354,6,114,21,demo?"МОДЕЛЬ":calc?"АВТО":"РУЧНОЙ",0,WH,0x034c);break;
     case 3:temperature(s,kk,4);field(id,221,68,124,39,s,kk>=400?2:3,RED,ICE);break;
@@ -151,11 +151,11 @@ void labels(byte id,uint32_t t){
     case 7:if(enabled[0]&&validA(t)&&humidity>=0)snprintf(s,60,"%d%%",humidity);
       else strcpy(s,"--");field(id,389,118,71,24,s,1,NAV,WH);break;
     case 8:field(id,218,150,130,24,alarm?"АВАРИЯ":waiting()?"ЖДУ ИК":preview?"ИМИТАЦИЯ":!running()?"ОЖИДАНИЕ":calc?"МОДЕЛЬ":"ИМИТАЦИЯ",0,WH,alarm?0xb800:running()&&proved&&!calc?RED:TEAL);break;
-    case 9:field(id,355,150,116,24,open?"КОМ. ОТКР.":"КОМ. ЗАКР.",0,WH,open?0x0449:0xb8c3);break;
+    case 9:field(id,355,150,116,24,"ВЫХОД ВЫКЛ",0,WH,open?0x0449:0xb8c3);break;
     case 10:snprintf(s,60,"%d%%",fan);field(id,0,125,51,23,s,1,BLUE,BG);break;
     case 11:snprintf(s,60,"%d%%",pump);field(id,253,194,104,31,s,3,0xba40,BG);break;
-    case 12:snprintf(s,60,"%d%%",mode==MAN?manualF:goalF);field(id,0,164,50,16,s,0,NAV,BG);break;
-    case 13:snprintf(s,60,"ЗАД. %d%%",mode==MAN?manualP:goalP);field(id,292,269,87,18,s,0,NAV,BG);break;
+    case 12:snprintf(s,60,"%d%%",mode==MAN?manualFanGoal():goalF);field(id,0,164,50,16,s,0,NAV,BG);break;
+    case 13:snprintf(s,60,"ЗАД. %d%%",mode==MAN?manualPumpGoal():goalP);field(id,292,269,87,18,s,0,NAV,BG);break;
     case 14:field(id,78,293,93,22,alarm?"АВАРИЯ":calc?"МОДЕЛЬ":!critical()||!cutoff||polarity<0?"НЕТ":!validK(t)?"ОШИБКА":proved?"СИГНАЛ":"ОЖИДАНИЕ",0,alarm?0xfb28:proved?0x67d5:GOLD,NAV);break;
     case 15:field(id,244,293,75,22,aa<0?"--":aa<airTarget*10?"ДА":"НЕТ",0,GOLD,NAV);break;
     case 16:if(cutoff)snprintf(s,60,"%d°С",cutoff);else strcpy(s,"--");field(id,399,293,77,22,s,1,WH,NAV);break;

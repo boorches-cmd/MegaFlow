@@ -1,4 +1,4 @@
-// Mega 2560. RU7.0. Только надзор и имитация. Все силовые выходы LOW.
+// Mega 2560. RU7.1. Только надзор и имитация. Все силовые выходы LOW.
 #include <Arduino.h>
 #include <avr/wdt.h>
 #include "Panel.h"
@@ -8,7 +8,7 @@ int airTarget=22,waterTarget=60,cutoff=0,polarity=-1;
 int fminPct=10,fmaxPct=90,pminPct=10,pmaxPct=90;
 #include "Stages.h"
 bool enabled[3]={true,true,true};
-const byte HOME=0, MENU=1, TEMPS=2, LIMITS=3, SENS=4, TABLE=5;
+const byte HOME=0, MENU=1, TEMPS=2, LIMITS=3, SENS=4, TABLE=5, REG=6, SERVICE=7;
 const byte MAN=0,AUTO_VIEW=1,DEMO=2;
 byte mode=MAN,page=HOME,cursor=0,alarm=0;
 int edit=-1,manualF=0,manualP=0,fan=0,pump=0,goalF=0,goalP=0;
@@ -18,7 +18,11 @@ enum class State : byte { SelfTest, Standby, WaitIR, Simulating, Fault };
 State state=State::SelfTest;
 bool running(){return state==State::WaitIR || state==State::Simulating;}
 bool waiting(){return state==State::WaitIR;}
-bool watching=false,preview=false;
+bool watching=false,preview=false,keepIR=false;
+bool inheritedFan=false,inheritedPump=false;
+int transferFan=0,transferPump=0;
+int manualFanGoal(){return inheritedFan?transferFan:manualF;}
+int manualPumpGoal(){return inheritedPump?transferPump:manualP;}
 bool dark=false,light=false,proved=false;
 bool resetReady=false,resetting=false;
 uint32_t litAt,resetAt,began,fanAt,pumpAt;
@@ -34,7 +38,8 @@ bool validA(uint32_t t){return air10>=0&&t-lastAir<3500UL;}
 bool critical(){return enabled[1]&&enabled[2];}
 void home(){page=HOME;cursor=0;edit=-1;hasNote=false;}
 void stopRun(){
-  watching=preview=false;
+  watching=preview=keepIR=false;
+  inheritedFan=inheritedPump=autoHandoff=false;
   state=alarm?State::Fault:State::Standby;
   fan=pump=goalF=goalP=stage=0;
 }
@@ -53,7 +58,8 @@ void protection(uint32_t t){
     if(enabled[1] && cutoff && !validK(t))trip(1);
     else if(enabled[1] && cutoff && coolant4>=4*cutoff)trip(2);
     else if(watching && !proved)trip(3);
-    else if(proved && (mode==AUTO_VIEW || manualP>0) && critical() && cutoff)watching=true;
+    else if((mode==AUTO_VIEW||keepIR)&&(!validA(t)||!validK(t)))trip(4);
+    else if(proved && (mode==AUTO_VIEW || manualPumpGoal()>0) && critical() && cutoff)watching=true;
   }
   if(!alarm)return;
   bool clear=digitalRead(30)&&digitalRead(29);
@@ -110,11 +116,39 @@ void startRun(uint32_t t){
   rampDone=false;hasNote=false;began=fanAt=pumpAt=t;
   if(mode==MAN&&manualP&&critical())pump=60;
 }
+bool selectRunMode(int next,uint32_t t){
+  if(next==mode)return true;
+  if(!running()){mode=next;return true;}
+  if(waiting() || mode==DEMO || next==DEMO){
+    info("СНАЧАЛА СТОП");return false;
+  }
+  if(next==AUTO_VIEW){
+    if(!enabled[0]||!critical()||!validA(t)||!validK(t)||
+       cutoff<=waterTarget||!proved||polarity<0){
+      info("АВТО НЕДОСТУПЕН");return false;
+    }
+    transferFan=fan;transferPump=pump;
+    stage=0;
+    for(int n=1;n<=6;n++){
+      if(level(fminPct,fmaxPct,n)>fan || level(pminPct,pmaxPct,n)>pump)break;
+      stage=n;
+    }
+    changeAt=t;warming=limited=atTarget=false;
+    autoHandoff=true;watching=true;
+  }else{
+    inheritedFan=inheritedPump=true;
+    transferFan=fan;transferPump=pump;
+    autoHandoff=false;rampDone=true;fanAt=pumpAt=t;
+    keepIR=watching;
+    stage=0;
+  }
+  mode=next;
+  return true;
+}
 void advance(uint32_t t){
   if(!running())return;
   if(mode!=MAN){
     if(mode==AUTO_VIEW&&polarity<0){info("ЗАДАЙТЕ ПОЛЯРНОСТЬ");return;}
-    if(mode==AUTO_VIEW&&(!validA(t)||!validK(t))){trip(4);return;}
     int k=mode==DEMO?testK*4:coolant4;
     if(k>=cutoff*4){trip(mode==DEMO?5:2);return;}
     if(waiting()){
@@ -123,14 +157,21 @@ void advance(uint32_t t){
       calculate(t,air10,k,true);
     }
     calculate(t,mode==DEMO?testA*10:air10,k,false);
-    fan=goalF=level(fminPct,fmaxPct,stage);
-    pump=goalP=level(pminPct,pmaxPct,stage);
+    int f=level(fminPct,fmaxPct,stage),p=level(pminPct,pmaxPct,stage);
+    if(autoHandoff){
+      if(stage==1 && (atTarget||limited)){
+        transferFan=min(transferFan,f);
+        transferPump=min(transferPump,p);
+      }
+      f=transferFan;p=transferPump;
+    }
+    fan=goalF=f;pump=goalP=p;
     return;
   }
-  goalF=manualF;goalP=manualP;
+  goalF=manualFanGoal();goalP=manualPumpGoal();
   if(!critical())goalP=0;
   if(!goalP){
-    pump=0;watching=preview=false;
+    pump=0;watching=keepIR;preview=false;
   }else if(!rampDone && t-began<=2000UL){
     uint32_t u=t-began;
     pump=(60UL*(2000-u)+goalP*u+1000)/2000;
@@ -139,7 +180,7 @@ void advance(uint32_t t){
   }
   if(!goalF)fan=0;
   else if(t-fanAt>=80){fanAt=t;fan+=constrain(goalF-fan,-2,2);}
-  if(!goalF&&!goalP)stopRun();
+  if(!goalF&&!goalP&&!(inheritedFan&&inheritedPump))stopRun();
 }
 #include "Menu.h"
 void setup(){

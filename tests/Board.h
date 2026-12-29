@@ -4,6 +4,7 @@
 #include <cassert>
 #include <algorithm>
 using std::min;
+using std::max;
 using byte=uint8_t;
 int pin[80]; uint32_t clockMs;
 enum{LOW,HIGH,INPUT,OUTPUT,INPUT_PULLUP,WDTO_1S};

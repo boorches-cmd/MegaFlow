@@ -3,8 +3,29 @@ using namespace config;
 
 void finishWrite(uint32_t now){
   assert(step==1);
-  for(int i=0;i<21;i++)service(now);
+  for(int i=0;i<sizeof(Record)+1;i++)service(now);
   assert(!step);
+}
+void migration(){
+  EEPROM=MockEEPROM{};
+  LegacyRecord first={committed,1,7,{21,59,80,1,10,90,10,90,7,DEMO,20,10},0};
+  first.crc=checksum(first);
+  LegacyRecord second=first;
+  second.sequence=8;second.values[0]=24;second.crc=checksum(second);
+  memcpy(EEPROM.bytes,&first,sizeof first);
+  memcpy(EEPROM.bytes+sizeof first,&second,sizeof second);
+  setup();
+  assert(airTarget==24&&mode==DEMO&&manualF==20&&cutoff==80&&!running());
+  assert(priorityWater==0&&airBand==1&&waterBand==2&&intervalSec==5);
+  EEPROM.bytes[sizeof first+4]^=1;load();assert(airTarget==21);
+  EEPROM.bytes[sizeof first+4]^=1;load();assert(airTarget==24);
+  priorityWater=1;airBand=3;waterBand=4;intervalSec=9;
+  service(10);service(30009);assert(!step&&!EEPROM.writes);
+  service(30010);finishWrite(30010);
+  assert(!memcmp(EEPROM.bytes,&first,sizeof first));
+  assert(!memcmp(EEPROM.bytes+sizeof first,&second,sizeof second));
+  setup();
+  assert(mode==DEMO&&!running()&&priorityWater==1&&airBand==3&&waterBand==4&&intervalSec==9);
 }
 int main(){
   setup();
@@ -29,22 +50,22 @@ int main(){
   Values second=capture();
   MockEEPROM both=EEPROM;
   // Power loss before every operation, including the final verification.
-  for(int n=0;n<=22;n++){
+  for(int n=0;n<=sizeof(Record)+2;n++){
     EEPROM=both;load();waterTarget++;Values third=capture();service(t);
     for(int i=0;i<n;i++)service(t+30000);
-    load();assert(equal(capture(),n<21?second:third));
+    load();assert(equal(capture(),n<sizeof(Record)+1?second:third));
   }
-  for(int i=20;i<40;i++){
+  for(int i=slotStart+sizeof(Record);i<slotStart+2*sizeof(Record);i++){
     EEPROM=both;EEPROM.bytes[i]^=1;hasNote=false;load();
     assert(equal(capture(),first)&&hasNote);
   }
-  EEPROM.bytes[5]^=1;load();assert(active==-1 && equal(capture(),defaults));
+  EEPROM.bytes[slotStart+5]^=1;load();assert(active==-1 && equal(capture(),defaults));
   EEPROM=both;
   Record r;assert(readSlot(1,r));
-  r.values.selected=255;r.crc=checksum(r);memcpy(EEPROM.bytes+20,&r,20);
+  r.values.selected=255;r.crc=checksum(r);memcpy(EEPROM.bytes+slotStart+sizeof(Record),&r,sizeof r);
   load();assert(active==0);
-  r.values=first;r.sequence=UINT32_MAX;r.crc=checksum(r);memcpy(EEPROM.bytes,&r,20);
-  r.values=second;r.sequence=0;r.crc=checksum(r);memcpy(EEPROM.bytes+20,&r,20);
+  r.values=first;r.sequence=UINT32_MAX;r.crc=checksum(r);memcpy(EEPROM.bytes+slotStart,&r,sizeof r);
+  r.values=second;r.sequence=0;r.crc=checksum(r);memcpy(EEPROM.bytes+slotStart+sizeof(Record),&r,sizeof r);
   load();assert(active==1);
   EEPROM.broken=true;airTarget++;service(t);service(t+30000);finishWrite(t+30000);
   assert(failed && dirty && active==1);load();assert(equal(capture(),second));
@@ -52,5 +73,6 @@ int main(){
   airTarget++;finishWrite(t+30001);assert(dirty);
   service(t+60000);assert(!step);service(t+60001);finishWrite(t+60001);
   load();assert(airTarget==second.air+2);
+  migration();
   puts("RU7 EEPROM regression OK");
 }
