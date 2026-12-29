@@ -156,7 +156,7 @@ void labels(byte id,uint32_t t){
   int kk=demo?testK*4:enabled[1]&&validK(t)?waterValue():INT16_MIN;
   byte rn=mode==MAN?rankNow():stage;
   switch(id){
-    case 0:copyText(s,UI("РУ8.6"));field(id,201,7,67,19,s,0,0x87ff,0x224c);break;
+    case 0:copyText(s,UI("РУ8.6.1"));field(id,201,7,67,19,s,0,0x87ff,0x224c);break;
     case 1:format(s,sizeof s,UI("СТУП. %d / 6"),rn);field(id,272,6,76,21,s,0,WH,NAV);break;
     case 2:copyText(s,demo?UI("МОДЕЛЬ"):calc?UI("АВТО"):UI("РУЧНОЙ"));field(id,354,6,114,21,s,0,WH,0x034c);break;
     case 3:temperature(s,kk,4);field(id,221,68,124,39,s,kk>=400?2:3,RED,ICE);break;
@@ -185,7 +185,7 @@ void labels(byte id,uint32_t t){
 uint32_t fanTime,dropTime,fireTime,labelTime;
 byte rotor=0,drip=0,flick=0,prevValve=2,oldN=255,oldDrops=255,oldFan=255;
 bool active(uint32_t t){
-  bool main=page==HOME&&!alarm&&!diag::latchError&&!modeDialog&&!hasNote;
+  bool main=page==HOME&&!alarm&&!modeDialog&&!hasNote;
   static int previousNight=-1;
   if(lastScreen!=byte(main)||previousNight!=nightMode){
     previousNight=nightMode;

@@ -1,7 +1,18 @@
 #pragma once
 #include <EEPROM.h>
+#ifdef __AVR__
+#include <avr/eeprom.h>
+#endif
 
 namespace config {
+bool ready(){
+#ifdef __AVR__
+  return eeprom_is_ready();
+#else
+  return true;
+#endif
+}
+
 // Only committed settings. Never persist a running state or sampled inputs.
 struct Values {
   byte air, water, limit, irCode, fLo, fHi, pLo, pHi, sensors, selected, manualAir, manualOil, waterFirst, airH, waterH, seconds, airOffset, waterOffset, screen, sound;
@@ -82,7 +93,7 @@ struct __attribute__((packed)) PreviousRecord {
 };
 static_assert(sizeof(PreviousRecord)==24,"RU7.1 EEPROM layout");
 const int slotStart=88;
-static_assert(slotStart+2*sizeof(Record)==storage::settingsEnd,"EEPROM settings layout");
+static_assert(slotStart+2*sizeof(Record)==144,"EEPROM settings layout");
 const Values defaults=capture();
 Values saved, observed;
 Record pending;

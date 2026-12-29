@@ -1,6 +1,6 @@
 #include "Board.h"
 void tick(int n){
- while(n--){uint32_t t=clockMs++;lastK=lastAir=t;kRead=true;protection(t);controls(t);advance(t);serviceRetainedAlarm(t);config::service(t);render(t);
+ while(n--){uint32_t t=clockMs++;lastK=lastAir=t;kRead=true;protection(t);controls(t);advance(t);config::service(t);render(t);
  for(byte p:outs)assert(!pin[p]);
  assert((state==State::Fault)==bool(alarm));
  if(!running() || waiting())assert(!pump&&!fan&&!stage);

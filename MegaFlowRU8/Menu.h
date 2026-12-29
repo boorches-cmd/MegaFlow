@@ -13,7 +13,7 @@ const char flameLabels[][labelWidth] PROGMEM={"ПОРОГ ИК","ПОЛЯРНО�
 const char screenLabels[][labelWidth] PROGMEM={"НОЧНОЙ РЕЖИМ","АНИМАЦИИ"};
 const char soundLabels[][labelWidth] PROGMEM={"ЗУММЕР","ЗВУК КНОПОК","ПРОВЕРИТЬ ЗВУК"};
 const char serviceLabels[][labelWidth] PROGMEM={"МОДЕЛЬ ВКЛ / ВЫКЛ","ДАТЧИКИ","ПРОВЕРИТЬ ЗВУК"};
-const char systemLabels[][labelWidth] PROGMEM={"ВЕРСИЯ РУ8.6","ЗАВОДСКОЙ СБРОС"};
+const char systemLabels[][labelWidth] PROGMEM={"ВЕРСИЯ РУ8.6.1","ЗАВОДСКОЙ СБРОС"};
 int* const temperatureSettings[] PROGMEM={&airTarget,&waterTarget,&airTrim,&waterTrim};
 int* const regSettings[] PROGMEM={&priorityWater,&airBand,&waterBand,&intervalSec};
 int* const limitSettings[] PROGMEM={&fminPct,&fmaxPct,&pminPct,&pmaxPct};
@@ -152,7 +152,7 @@ void controls(uint32_t t){
   if(stopPressed()){if(running())stopRun();home();cancelDialog();return;}
   if(main||(page!=HOME&&t-lastUser>=60000UL)){home();cancelDialog();return;}
   if(modeDialog){
-    if(alarm||diag::latchError||back||t-modeAskedAt>=modeTimeout)cancelDialog();
+    if(alarm||back||t-modeAskedAt>=modeTimeout)cancelDialog();
     else if(ok){
       int selected=edit;
       bool confirmRestoredMode=mode==AUTO_VIEW&&selected==mode&&!irControl;
@@ -171,7 +171,7 @@ void controls(uint32_t t){
     return;
   }
   if(page==HOME){
-    if(alarm||diag::latchError)return;
+    if(alarm)return;
     if(second){page=GRAPHS;return;}
     if(first&&mode!=DEMO){
       askMode(mode==MAN?AUTO_VIEW:MAN,t);
@@ -257,9 +257,8 @@ const char* maxFaultText(byte detail){
 }
 void renderFault(char* out,size_t length,byte row,const char* currentWater){
   const auto& fault=diag::fault;
-  if(row==0){copyText(out,alarm?causes[alarm]:UI("СИСТЕМА / ПАМЯТЬ"));return;}
-  if(row==7){copyText(out,diag::clearing?UI("СБРОС / ЗАПИСЬ"):UI("СБРОС / СТОП НА 2 С"));return;}
-  if(row==6&&diag::latchError){copyText(out,UI("ПАМЯТЬ / ПУСК ЗАПРЕЩЕН"));return;}
+  if(row==0){copyText(out,causes[alarm]);return;}
+  if(row==7){copyText(out,UI("СБРОС / СТОП НА 2 С"));return;}
   if(alarm==2||alarm==5){
     if(row==1)copyText(out,alarm==2?UI("ДАТЧИК / АНТИФРИЗ"):UI("ДАТЧИК / МОДЕЛЬ"));
     if(row==2)faultTemperature(out,length,UI("СРАБОТАЛО"),fault.water);
@@ -287,7 +286,6 @@ void renderFault(char* out,size_t length,byte row,const char* currentWater){
     if(row==3)faultTemperature(out,length,UI("АНТИФРИЗ"),fault.water);
     if(row==5)format(out,length,UI("СЕЙЧАС %s"),currentWater);
   }
-  if(row==4&&alarm&&!diag::faultSnapshot)copyText(out,UI("СНИМОК / НЕТ ДАННЫХ"));
   if(row==6&&alarm)copyText(out,valveCloseRequested()?UI("Д39 / КОМАНДА ЗАКР."):UI("Д39 / КОМАНДА ОТКР."));
 }
 #include "Dashboard.h"
@@ -320,7 +318,7 @@ void render(uint32_t t){
     if(row==2)copyText(s,modes[edit]);
     if(row==4)format(s,sizeof s,UI("ОСТАЛОСЬ %lu С"),(unsigned long)((modeTimeout-(t-modeAskedAt)+999UL)/1000UL));
     if(row==7)copyText(s,UI("ОК / МЕНЮ ОТМЕНА"));
-  }else if(page==HOME&&(alarm||diag::latchError)){
+  }else if(page==HOME&&alarm){
     renderFault(s,sizeof s,row,k);
     if(!row)color=0xf800;
   }else if(row==7&&hasNote)copyText(s,note);

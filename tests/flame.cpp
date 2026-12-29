@@ -6,7 +6,7 @@ void cycle(uint32_t elapsed=1,bool sampleADC=true){
   air10=180;coolant4=180;lastK=lastAir=clockMs;kRead=true;
   if(sampleADC)sampleFlame(clockMs);
   protection(clockMs);controls(clockMs);advance(clockMs);applyPowerOutputs(clockMs);
-  serviceRetainedAlarm(clockMs);
+
 }
 void tick(int n){while(n--)cycle();}
 void click(int p){pin[p]=LOW;tick(35);pin[p]=HIGH;tick(35);}
@@ -32,7 +32,7 @@ void analogControl(bool below){
   assert(diag::isAnalogFault(diag::fault.detail));
   assert(diag::fault.air==500&&diag::fault.water==500);
   assert(bool(diag::fault.detail&diag::analogFaultBelow)==below);
-  while(serviceRetainedAlarm(clockMs)){}
+
   for(int i=0;i<150;i++)diag::service(clockMs);
   bool found=false;
   for(byte age=0;const auto* entry=diag::entryAt(age);age++){

@@ -1,4 +1,4 @@
-// Mega 2560. RU8.6. Силовые команды выключены при включении контроллера.
+// Mega 2560. RU8.6.1. Силовые команды выключены при включении контроллера.
 #include <Arduino.h>
 #include <avr/wdt.h>
 #include "ResetCause.h"
@@ -51,7 +51,6 @@ const char* note=nullptr;
 uint32_t noteAt;
 bool hasNote=false;
 void info(const char* x){note=x;noteAt=millis();hasNote=true;}
-#include "Persistence.h"
 #include "Settings.h"
 int airValue(){return air10+10*airTrim;}
 int waterValue(){return coolant4+4*waterTrim;}
@@ -63,7 +62,7 @@ bool autoFlameProved(uint32_t t){
 }
 int cutoffWater(){return max(coolant4,waterValue());}
 #include "Diagnostics.h"
-bool valveCloseRequested(){return (alarm!=0&&alarm!=5)||diag::latchError;}
+bool valveCloseRequested(){return alarm!=0&&alarm!=5;}
 void applyValveRelay(){digitalWrite(valveRelayPin,valveCloseRequested()?HIGH:LOW);}
 #include "Statistics.h"
 #include "History.h"
@@ -88,12 +87,11 @@ void trip(byte why){
   alarm=why;
   applyValveRelay();
   stopRun();home();
-  diag::persistAlarm(why);
   buzzer::clear();buzzer::play(buzzer::Fault,millis());
   resetReady=resetting=false;
 }
 bool startupReady(uint32_t now){
-  if(config::blocked()||diag::latchError)return false;
+  if(config::blocked())return false;
   if(mode==DEMO)return cutoff>waterTarget;
   if(mode==AUTO_VIEW&&(!autoSensorsEnabled()||!validA(now)||cutoff<=waterTarget||
                       (irControl&&!flameConfigured())))return false;
@@ -108,13 +106,17 @@ void protection(uint32_t t){
     else if(mode==AUTO_VIEW && watching && irControl && !autoFlameProved(t))trip(3);
     else if((mode==AUTO_VIEW||keepTemperatureChecks)&&(!validA(t)||!validK(t)))trip(4);
   }
-  if(!alarm&&!diag::latchError)return;
+  if(!alarm)return;
   if(!stopPressed()){resetReady=true;resetting=false;return;}
   if(!resetReady)return;
   if(!resetting){resetting=true;resetAt=t;}
-  if(t-resetAt>=2000UL && !diag::clearing){
+  if(t-resetAt>=2000UL){
     resetReady=resetting=false;
-    diag::clearAlarm();
+    diag::enqueue(diag::Reset,alarm);
+    alarm=0;
+    applyValveRelay();
+    stopRun();home();
+    buzzer::clear();buzzer::play(buzzer::Reset,t);
   }
 }
 // Observe stable press and release. A button held during reset is ignored.
@@ -127,9 +129,9 @@ void scanKeys(uint32_t t){
     bool down=!digitalRead(keys[i]);
     buttons.pressed[i]=buttons.released[i]=false;
     if(buttons.raw[i]!=down){buttons.raw[i]=down;buttons.at[i]=t;}
-    if(i==StartKey&&(alarm||diag::latchError||state==State::SelfTest||page!=HOME||stopPressed()))buttons.armed[i]=false;
+    if(i==StartKey&&(alarm||state==State::SelfTest||page!=HOME||stopPressed()))buttons.armed[i]=false;
     if(t-buttons.at[i]<30)continue;
-    if(!down&&i==StartKey&&(alarm||diag::latchError||state==State::SelfTest||page!=HOME||stopPressed()))continue;
+    if(!down&&i==StartKey&&(alarm||state==State::SelfTest||page!=HOME||stopPressed()))continue;
     if(buttons.stable[i]!=down){
       buttons.stable[i]=down;
       if(down){buttons.pressed[i]=buttons.armed[i];buttons.downAt[i]=t;buttons.armed[i]=false;}
@@ -139,7 +141,7 @@ void scanKeys(uint32_t t){
 }
 void startRun(uint32_t t){
   if(state!=State::Standby||page!=HOME||stopPressed())return;
-  if(config::blocked()||diag::latchError){info(UI("ПАМЯТЬ / ПУСК ЗАПРЕЩЕН"));return;}
+  if(config::blocked()){info(UI("ПАМЯТЬ / ПУСК ЗАПРЕЩЕН"));return;}
   bool waitIR=false;
   if(mode==MAN){
     if(enabled[1] && !cutoff){info(UI("ЗАДАЙТЕ ОТСЕЧКУ"));return;}
@@ -243,7 +245,7 @@ void advance(uint32_t t){
 // Apply the physical envelope only after calculating and checking conditions.
 void applyPowerOutputs(uint32_t now){
   if(stopPressed()&&running()){stopRun();home();return;}
-  if(alarm||diag::latchError||state!=State::Simulating||(mode!=MAN&&mode!=AUTO_VIEW)){
+  if(alarm||state!=State::Simulating||(mode!=MAN&&mode!=AUTO_VIEW)){
     disableOutputs();return;
   }
   if(enabled[1]){
@@ -274,8 +276,8 @@ void applyPowerOutputs(uint32_t now){
 void setup(){
   for(byte p:outs){digitalWrite(p,LOW);pinMode(p,OUTPUT);}
   fanOutput.percent=pumpOutput.percent=0;
-  // Restore the alarm before driving D39 and before slow peripheral startup.
-  diag::restoreAlarm();
+  // Runtime faults start empty. The independent interlock is external.
+  alarm=0;
   applyValveRelay();
   pinMode(valveRelayPin,OUTPUT);
   buzzer::begin();
@@ -292,18 +294,8 @@ void setup(){
   stats::begin(millis());history::begin(millis());
   diag::loadJournal();
   stopRun();
-  if(!alarm)state=State::SelfTest;
+  state=State::SelfTest;
   wdt_enable(WDTO_1S);
-}
-bool serviceRetainedAlarm(uint32_t now){
-  bool writing=diag::latch.step;
-  diag::serviceAlarm();
-  if(writing&&!diag::latch.step)applyValveRelay();
-  if(diag::resetComplete){
-    diag::resetComplete=false;stopRun();home();
-    buzzer::clear();buzzer::play(buzzer::Reset,now);
-  }
-  return writing;
 }
 void loop(){
   wdt_reset();telemetry::trackLoop(micros());
@@ -316,7 +308,7 @@ void loop(){
   if(stopPressed()&&running()){stopRun();home();editing=false;}
   advance(t);applyPowerOutputs(millis());stats::sampleState();
   history::service(t);
-  if(!serviceRetainedAlarm(t)&&storage::ready())config::service(t);
+  if(config::ready())config::service(t);
   diag::service(t);
   telemetry::timing(t);telemetry::service(t);render(t);
 }

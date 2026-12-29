@@ -6,7 +6,7 @@ void cycle(){
   protection(clockMs);
   controls(clockMs);
   advance(clockMs);
-  serviceRetainedAlarm(clockMs);
+
   config::service(clockMs);
   for(byte p:outs)assert(!pin[p]);
 }

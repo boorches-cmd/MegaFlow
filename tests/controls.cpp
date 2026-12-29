@@ -3,7 +3,7 @@
 void tick(uint32_t elapsed){
   clockMs+=elapsed;
   lastK=lastAir=clockMs;
-  protection(clockMs);controls(clockMs);serviceRetainedAlarm(clockMs);render(clockMs);
+  protection(clockMs);controls(clockMs);render(clockMs);
 }
 void click(int p){
   pin[p]=0;tick(1);tick(30);pin[p]=1;tick(1);tick(30);
@@ -53,7 +53,7 @@ int main(){
   assert(diag::fault.limit==80&&diag::fault.water==321);
   click(30);assert(!running());
   pin[31]=0;tick(1);tick(1999);assert(alarm==2);
-  tick(1);assert(diag::clearing);
+  tick(1);assert(!alarm);
   for(int i=0;i<40;i++)tick(1);
   assert(!alarm&&state==State::Standby&&pin[39]==LOW);
   pin[31]=1;tick(1);tick(30);

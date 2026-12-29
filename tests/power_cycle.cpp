@@ -39,8 +39,15 @@ int main(){
   pin[30]=HIGH;pin[31]=LOW;tick(1);
   assert(!running());checkOutputs();
 
-  // A persisted Arduino alarm still wins over restored settings.
-  pin[31]=HIGH;trip(2);while(serviceRetainedAlarm(clockMs)){} setup();tick(100);
-  assert(alarm==2&&!running());checkOutputs();
-  puts("RU8.2 watchdog calls, output initialization and manual restart OK");
+  // A transient Arduino fault is cleared at power-up, but an actual
+  // overtemperature still holds self-test and a held PUSK is ignored.
+  pin[31]=HIGH;coolant4=320;trip(2);
+  unsigned writes=EEPROM.writes;
+  setup();assert(!alarm&&state==State::SelfTest);checkOutputs();
+  pin[30]=LOW;tick(1);tick(100);assert(state==State::SelfTest);
+  coolant4=180;tick(100);assert(state==State::Standby&&!running());
+  pin[30]=HIGH;tick(1);tick(30);
+  pin[30]=LOW;tick(1);tick(30);assert(running());
+  assert(EEPROM.writes==writes);
+  puts("Watchdog, output initialization, live self-test and manual restart OK");
 }

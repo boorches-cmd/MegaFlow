@@ -9,11 +9,10 @@ void poll(uint32_t elapsed){
   clockMs+=elapsed;
   lastK=lastAir=clockMs;
   kRead=true;
-  protection(clockMs);controls(clockMs);advance(clockMs);applyPowerOutputs(clockMs);serviceRetainedAlarm(clockMs);
+  protection(clockMs);controls(clockMs);advance(clockMs);applyPowerOutputs(clockMs);
 }
-void drain(){while(serviceRetainedAlarm(clockMs)){}}
 void reboot(){
-  drain();
+
   direction[39]=INPUT;pin[39]=LOW;levelWritten[39]=false;
   setup();
   assert(levelWritten[39]);
@@ -32,24 +31,29 @@ int main(){
   stopRun();
   mode=DEMO;testK=45;startRun(clockMs);assert(running());verify(false);
   testK=80;poll(1);assert(alarm==5);verify(false);
-  reboot();assert(alarm==5);verify(false);
-  testK=79;poll(1);pin[31]=LOW;poll(1);poll(2000);drain();
+  assert(alarm==5);verify(false);
+  testK=79;poll(1);pin[31]=LOW;poll(1);poll(2000);
   assert(!alarm);verify(false);
   pin[31]=HIGH;poll(30);
 
   mode=MAN;cutoff=80;coolant4=180;
   trip(2);verify(true);assert(!running());
   buzzer::acknowledge();verify(true);
-  reboot();assert(alarm==2);verify(true);
+  assert(alarm==2);verify(true);
   mode=MAN;poll(50);pin[31]=LOW;poll(1);poll(1999);
   assert(alarm==2);verify(true);
-  poll(1);drain();assert(!alarm&&!running());verify(false);
+  poll(1);assert(!alarm&&!running());verify(false);
   reboot();assert(!alarm);verify(false);
 
   mode=MAN;cutoff=80;coolant4=180;
-  trip(2);verify(true);
+  unsigned writes=EEPROM.writes;
   EEPROM.broken=true;
-  poll(50);pin[31]=LOW;poll(1);poll(2000);drain();
-  assert(alarm==2&&diag::latchError&&!running());verify(true);
-  puts("D39: open in normal states, closed on real/retained faults, open only after reset");
+  trip(2);verify(true);
+  poll(50);pin[31]=LOW;poll(1);poll(2000);
+  assert(!alarm&&!running()&&EEPROM.writes==writes);verify(false);
+  pin[31]=HIGH;
+  trip(2);verify(true);
+  reboot();assert(!alarm&&state==State::SelfTest&&!running());verify(false);
+  assert(EEPROM.writes==writes);
+  puts("D39: real fault closes, model leaves open, session reset and reboot clear command");
 }

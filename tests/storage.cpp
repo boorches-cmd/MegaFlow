@@ -92,7 +92,7 @@ int main(){
   migration();
   for(byte value:{0,255}){
     EEPROM=MockEEPROM{};memset(EEPROM.bytes,value,sizeof EEPROM.bytes);
-    setup();assert(!blocked()&&!alarm&&!diag::latchError&&diag::size==1&&!stats::counts.total);
+    setup();assert(!blocked()&&!alarm&&diag::size==1&&!stats::counts.total);
     assert(waterTarget==60&&cutoff==100);
   }
   EEPROM=both;
