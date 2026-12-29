@@ -25,6 +25,16 @@ int main(){
   diag::enqueue(diag::Cleared);drain();assert(!diag::entryAt(0,entry));
   setup();drain();assert(diag::entryAt(0,entry)&&entry.code==diag::Boot);
   assert(!diag::entryAt(1,entry));
+  diag::enqueue(diag::Mode);drain();
+  int latest=diag::journal.address(diag::journal.head);
+  EEPROM.bytes[latest+5]^=1;
+  diag::load();
+  assert(diag::entryAt(0,entry)&&entry.code==diag::Boot);
+  drain();
+  diag::journal.start({0,0,1,2,200,180,diag::Start,0,MAN,0});
+  for(byte i=0;i<10;i++)diag::journal.service();
+  diag::load();
+  assert(diag::entryAt(0,entry)&&entry.code==diag::Boot);
   trip(5);diag::latch.start({0,0,0,0,0});diag::latch.service();
   setup();assert(alarm==6&&!running());
   buzzer::clear();buzzer::play(buzzer::Start,UINT32_MAX-40);

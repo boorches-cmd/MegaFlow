@@ -1,3 +1,5 @@
 # MegaFlow
 
-Original RU6 cold-bench baseline and RU7 development documentation. Not approved for live combustion operation.
+RU7.6 — надзорный расчёт и виртуальные команды для Arduino Mega 2560. [Паспорт](MegaFlow_MASTER_CONTEXT.md), [руководство](docs/Guide.md) и [протокол холодных испытаний](docs/ColdTest.md) описывают ограничения. В штатных HEX физические силовые команды отключены. НО-клапан при обесточивании открывается, поэтому допуск к эксплуатации требует независимого отказобезопасного перекрытия топлива.
+
+Архив `release/MegaFlow_RU7.6_cold.zip` включает три HEX, текущий исходный код и отчёт. Оригинал RU6 сохранён в репозитории.

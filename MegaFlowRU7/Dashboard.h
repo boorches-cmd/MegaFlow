@@ -126,12 +126,12 @@ void drops(byte offset,byte amount){
   }
   finish();
 }
-void valve(bool open){
+void valve(){
   window(207,210,25,20);
   for(int y=0;y<20;y++)for(int x=-12;x<=12;x++){
     int r=y<10?10-y:y-9;
     uint16_t c=abs(x)<=4?(abs(x)==4?NAV:0xfcc0):BG;
-    if(abs(x)<=r+1)c=r>=9||abs(x)>=r||r==1?NAV:open?0x05b1:0xe9a6;
+    if(abs(x)<=r+1)c=r>=9||abs(x)>=r||r==1?NAV:0x7bef;
     pixel(c);
   }
   finish();
@@ -151,9 +151,8 @@ void labels(byte id,uint32_t t){
   int aa=demo?testA*10:enabled[0]&&validA(t)?airValue():INT16_MIN;
   int kk=demo?testK*4:enabled[1]&&validK(t)?waterValue():INT16_MIN;
   byte rn=mode==MAN?rankNow():stage;
-  const bool open=false;
   switch(id){
-    case 0:field(id,201,7,67,19,"РУ7.5",0,0x87ff,0x224c);break;
+    case 0:field(id,201,7,67,19,"РУ7.6",0,0x87ff,0x224c);break;
     case 1:format(s,60,UI("СТУП. %d / 6"),rn);field(id,272,6,76,21,s,0,WH,NAV);break;
     case 2:field(id,354,6,114,21,demo?"МОДЕЛЬ":calc?"АВТО":"РУЧНОЙ",0,WH,0x034c);break;
     case 3:temperature(s,kk,4);field(id,221,68,124,39,s,kk>=400?2:3,RED,ICE);break;
@@ -163,7 +162,7 @@ void labels(byte id,uint32_t t){
     case 7:if(enabled[0]&&validA(t)&&humidity>=0)format(s,60,UI("%d%%"),humidity);
       else copyText(s,UI("--"));field(id,389,118,71,24,s,1,NAV,WH);break;
     case 8:field(id,218,150,130,24,alarm?"АВАРИЯ":waiting()?"ЖДУ ИК":preview?"ИМИТАЦИЯ":!running()?"ОЖИДАНИЕ":calc?"МОДЕЛЬ":"ИМИТАЦИЯ",0,WH,alarm?0xb800:running()&&proved&&!calc?RED:TEAL);break;
-    case 9:field(id,355,150,116,24,"ВЫХОД ВЫКЛ",0,WH,open?0x0449:0xb8c3);break;
+    case 9:field(id,355,150,116,24,"ВЫХОД ВЫКЛ",0,WH,NAV);break;
     case 10:format(s,60,UI("%d%%"),fan);field(id,0,125,51,23,s,1,BLUE,BG);break;
     case 11:format(s,60,UI("%d%%"),pump);field(id,253,194,104,31,s,3,0xba40,BG);break;
     case 12:format(s,60,UI("%d%%"),mode==MAN?manualFanGoal():goalF);field(id,0,164,50,16,s,0,NAV,BG);break;
@@ -198,8 +197,7 @@ bool active(uint32_t t){
   if(!main)return false;
   byte n=animations&&(mode==DEMO||(!preview&&proved))?rankNow():0;
   byte amount=animations&&pump?1+(pump-1)/34:0;
-  const bool open=false;
-  if(prevValve!=byte(open)){valve(open);labels(9,t);prevValve=open;return true;}
+  if(prevValve!=0){valve();labels(9,t);prevValve=0;return true;}
   static byte next=0;
   for(byte i=0;i<4;i++){
     byte job=next;next=(next+1)&3;

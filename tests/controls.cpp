@@ -25,5 +25,9 @@ int main(){
   click(41);click(42);assert(editing&&airTarget==23);
   click(38);assert(!editing&&airTarget==23);
   click(42);click(42);assert(page==HOME&&airTarget==22&&mode==MAN);
+  cutoff=80;waterTrim=-10;manualF=50;
+  coolant4=320;kRead=true;lastK=clockMs;
+  startRun(clockMs);
+  assert(alarm==2&&!running());
   puts("RU7.4 controls and settings OK");
 }
