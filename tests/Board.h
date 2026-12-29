@@ -10,18 +10,21 @@ int pin[80]; uint32_t clockMs;
 enum{LOW,HIGH,INPUT,OUTPUT,INPUT_PULLUP,WDTO_1S};
 int direction[80];
 bool lowBeforeOutput[80];
+bool levelWritten[80];
 bool powerOutput(int p){return p==39||(p>=5&&p<=8)||(p>=22&&p<=25);}
 void pinMode(int p,int m){
-  if(m==OUTPUT&&(powerOutput(p)||p==44))assert(lowBeforeOutput[p]&&pin[p]==LOW);
+  if(m==OUTPUT&&p==39)assert(levelWritten[p]);
+  else if(m==OUTPUT&&(powerOutput(p)||p==44))assert(lowBeforeOutput[p]&&pin[p]==LOW);
   if(m==INPUT_PULLUP)pin[p]=HIGH;
   direction[p]=m;
 }
 void digitalWrite(int p,int v){
 #ifdef TEST_ACTIVE_OUTPUTS
-  assert(!v||!powerOutput(p)||p==22||p==23||p==24||p==25);
+  assert(!v||!powerOutput(p)||p==39||p==22||p==23||p==24||p==25);
 #else
-  assert(!v||!powerOutput(p));
+  assert(!v||!powerOutput(p)||p==39);
 #endif
+  levelWritten[p]=true;
   lowBeforeOutput[p]=v==LOW;
   pin[p]=v;
 }

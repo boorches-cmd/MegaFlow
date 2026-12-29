@@ -55,7 +55,7 @@ bool persistAlarm(byte code,byte limit){
   faultLimit=limit;
   return true;
 }
-void load(){
+void restoreAlarm(){
   Alarm saved{};
   bool hasAlarm=latch.load(saved);
   alarm=hasAlarm?saved.code:0;
@@ -68,6 +68,8 @@ void load(){
   }
   if(alarm>7 || (alarm==5&&!faultLimit))alarm=6;
   if(alarm==5)testK=max(testK,int(faultLimit));
+}
+void loadJournal(){
   Entry last;
   journal.load(last);
   cleared=false;

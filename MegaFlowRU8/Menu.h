@@ -246,7 +246,8 @@ void render(uint32_t t){
       case 4:format(s,sizeof s,UI("НАСОС %3d%% / %3d%%"),shownPump(),mode==MAN?manualPumpGoal():goalP);color=0xfd20;break;
       case 5:if(mode!=MAN)format(s,sizeof s,UI("СТУПЕНЬ %d / 6"),stage);
         else copyText(s,UI("ИК ВНЕ РУЧНОГО РЕЖИМА"));break;
-      case 6:if(mode==DEMO)copyText(s,UI("ТОЛЬКО РАСЧЕТ"));
+      case 6:if(alarm)copyText(s,valveCloseRequested()?UI("Д39 / КОМАНДА ЗАКР."):UI("Д39 / КОМАНДА ОТКР."));
+        else if(mode==DEMO)copyText(s,UI("ТОЛЬКО РАСЧЕТ"));
         else if(!enabled[1])copyText(s,UI("ТОЛЬКО ВЕНТИЛЯТОР"));
         else if(!cutoff)copyText(s,UI("ЗАЩИТА НЕ НАСТРОЕНА"));
         else format(s,sizeof s,UI("ОТСЕЧКА %d °С"),cutoff);break;

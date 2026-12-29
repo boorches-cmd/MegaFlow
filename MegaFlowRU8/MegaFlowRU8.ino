@@ -36,7 +36,10 @@ constexpr byte stopPin=31;
 bool stopPressed(){return !digitalRead(stopPin);}
 MotorOutput fanOutput={5,6,22,23,0};
 MotorOutput pumpOutput={7,8,24,25,0};
-const byte outs[]={39,22,23,24,25,5,6,7,8};
+const byte outs[]={22,23,24,25,5,6,7,8};
+constexpr byte valveRelayPin=39;
+bool valveCloseRequested(){return alarm!=0&&alarm!=5;}
+void applyValveRelay(){digitalWrite(valveRelayPin,valveCloseRequested()?HIGH:LOW);}
 constexpr int minPumpPwm=10,maxPumpPwm=95;
 void disableOutputs(){
   pumpOutput.apply(0);
@@ -74,8 +77,10 @@ void trip(byte why){
   disableOutputs();
   stats::record(diag::Fault);
   diag::enqueue(diag::Fault,why);
-  alarm=why;stopRun();home();manualP=0;
-  if(!diag::persistAlarm(why,byte(cutoff)))alarm=6;
+  alarm=why;
+  applyValveRelay();
+  stopRun();home();manualP=0;
+  if(!diag::persistAlarm(why,byte(cutoff))){alarm=6;applyValveRelay();}
   buzzer::clear();buzzer::play(buzzer::Fault,millis());
   resetReady=resetting=false;
 }
@@ -107,9 +112,9 @@ void protection(uint32_t t){
   if(!resetReady)return;
   if(!resetting){resetting=true;resetAt=t;}
   if(t-resetAt>=2000){
-    if(!diag::persistAlarm(0,0)){alarm=6;return;}
+    if(!diag::persistAlarm(0,0)){alarm=6;applyValveRelay();return;}
     diag::enqueue(diag::Reset,alarm);
-    alarm=0;stopRun();home();
+    alarm=0;applyValveRelay();stopRun();home();
     buzzer::clear();buzzer::play(buzzer::Reset,t);
   }
 }
@@ -259,6 +264,10 @@ void applyPowerOutputs(uint32_t now){
 void setup(){
   for(byte p:outs){digitalWrite(p,LOW);pinMode(p,OUTPUT);}
   fanOutput.percent=pumpOutput.percent=0;
+  // Restore the alarm before driving D39 and before slow peripheral startup.
+  diag::restoreAlarm();
+  applyValveRelay();
+  pinMode(valveRelayPin,OUTPUT);
   buzzer::begin();
   for(byte p:keys)pinMode(p,INPUT_PULLUP);
   const byte otherInputs[]={26,27,28,32,stopPin};
@@ -270,7 +279,7 @@ void setup(){
   config::load();
   pinMode(IR,polarity==1?INPUT:INPUT_PULLUP);
   stats::begin(millis());history::begin(millis());
-  diag::load();
+  diag::loadJournal();
   stopRun();
   wdt_enable(WDTO_1S);
 }

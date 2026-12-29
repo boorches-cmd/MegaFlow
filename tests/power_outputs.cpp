@@ -13,7 +13,7 @@ void step(uint32_t elapsed=1){
   controls(clockMs);
   advance(clockMs);
   applyPowerOutputs(clockMs);
-  assert(pin[39]==LOW&&pin[6]==LOW&&pin[8]==LOW);
+  assert(pin[39]==(valveCloseRequested()?HIGH:LOW)&&pin[6]==LOW&&pin[8]==LOW);
 }
 void click(byte pinNumber){
   pin[pinNumber]=LOW;step();step(30);pin[pinNumber]=HIGH;step();step(30);

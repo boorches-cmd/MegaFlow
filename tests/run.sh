@@ -10,7 +10,7 @@ if [[ -d MegaFlowRU6_Full ]]; then
 else
   echo 'RU6 regression requires the original MegaFlowRU6_Full checkout'
 fi
-for test in test7 storage regulation diagnostics history controls power_cycle buzzer_pins power_outputs; do
+for test in test7 storage regulation diagnostics history controls power_cycle buzzer_pins power_outputs valve_relay; do
   g++ -std=c++17 -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -Itests/mock "tests/$test.cpp" -o "$build/$test"
   ASAN_OPTIONS=detect_leaks=0 "$build/$test"
 done

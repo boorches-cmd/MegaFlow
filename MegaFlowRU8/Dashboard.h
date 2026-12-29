@@ -162,7 +162,7 @@ void labels(byte id,uint32_t t){
     case 7:if(enabled[0]&&validA(t)&&humidity>=0)format(s,60,UI("%d%%"),humidity);
       else copyText(s,UI("--"));field(id,389,118,71,24,s,1,NAV,WH);break;
     case 8:field(id,218,150,130,24,alarm?"АВАРИЯ":waiting()?"ЖДУ ИК":!running()?"ОЖИДАНИЕ":demo?"МОДЕЛЬ":"ВЫХОДЫ ШИМ",0,WH,alarm?0xb800:TEAL);break;
-    case 9:field(id,355,150,116,24,"Д39 ВЫКЛ",0,WH,NAV);break;
+    case 9:field(id,355,150,116,24,"Д39 ОТКР.",0,WH,NAV);break;
     case 10:format(s,60,UI("%d%%"),shownFan());field(id,0,125,51,23,s,1,BLUE,BG);break;
     case 11:format(s,60,UI("%d%%"),shownPump());field(id,253,194,104,31,s,3,0xba40,BG);break;
     case 12:format(s,60,UI("%d%%"),mode==MAN?manualFanGoal():goalF);field(id,0,164,50,16,s,0,NAV,BG);break;
