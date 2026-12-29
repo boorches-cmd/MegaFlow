@@ -5,13 +5,14 @@ const char* menuNames[]={"ТЕМПЕРАТУРА","РЕГУЛИРОВАНИЕ","
 const char* causes[]={"","ОШИБКА ТЕРМОПАРЫ","ПЕРЕГРЕВ","НЕТ ИК","НЕТ ДАННЫХ ДАТЧИКОВ","МОДЕЛЬ / ПЕРЕГРЕВ","","АРХИВНАЯ БЛОКИРОВКА"};
 const char* temperatureLabels[]={"ЦЕЛЬ ВОЗДУХА","ЦЕЛЬ АНТИФРИЗА","КОРР. ВОЗДУХ","КОРР. АНТИФРИЗ"};
 const char* regulation[]={"ПРИОРИТЕТ","ГИСТ. ВОЗДУХ","ГИСТ. АНТИФРИЗ","ИНТЕРВАЛ","ПРЕДЕЛЫ","ШЕСТЬ СТУПЕНЕЙ"};
-const char* protectionLabels[]={"ОТСЕЧКА","ИК ЦИФ","ИСТОЧНИК ПЛАМЕНИ","ДАТЧИКИ"};
+const char* protectionLabels[]={"ОТСЕЧКА","ИК ЦИФ","КОНТРОЛЬ ИК","ДАТЧИКИ","НАСТРОЙКА ИК"};
 const char* bounds[]={"ВЕНТ МИН","ВЕНТ МАКС","НАСОС МИН","НАСОС МАКС"};
-const char* sensors[]={"ВОЗДУХ","АНТИФРИЗ","ИК"};
+const char* sensors[]={"ВОЗДУХ","АНТИФРИЗ"};
+const char* flameLabels[]={"ПОРОГ ИК","ПОЛЯРНОСТЬ ИК","ГИСТЕРЕЗИС ИК","ВХОД ИК"};
 const char* screenLabels[]={"НОЧНОЙ РЕЖИМ","АНИМАЦИИ"};
 const char* soundLabels[]={"ЗУММЕР","ЗВУК КНОПОК","ПРОВЕРИТЬ ЗВУК"};
 const char* serviceLabels[]={"МОДЕЛЬ ВКЛ / ВЫКЛ","ДАТЧИКИ","ПРОВЕРИТЬ ЗВУК"};
-const char* systemLabels[]={"ВЕРСИЯ РУ8.4","ЗАВОДСКОЙ СБРОС"};
+const char* systemLabels[]={"ВЕРСИЯ РУ8.5","ЗАВОДСКОЙ СБРОС"};
 int* temperatureSettings[]={&airTarget,&waterTarget,&airTrim,&waterTrim};
 int* regSettings[]={&priorityWater,&airBand,&waterBand,&intervalSec};
 int* limitSettings[]={&fminPct,&fmaxPct,&pminPct,&pmaxPct};
@@ -33,7 +34,9 @@ byte itemCount(){
   switch(page){
     case MENU:return sizeof menuPages;
     case REG:return 6;
-    case SENS:case SOUND:case SERVICE:return 3;
+    case PROTECT:return 5;
+    case SOUND:case SERVICE:return 3;
+    case SENS:return 2;
     case DISPLAY_PAGE:case SYSTEM:return 2;
     default:return 4;
   }
@@ -42,7 +45,8 @@ int getValue(byte item){
   switch(page){
     case TEMPS:return *temperatureSettings[item];
     case REG:return *regSettings[item];
-    case PROTECT:return item==0?cutoff:item==1?polarity:externalFlame;
+    case PROTECT:return item==0?cutoff:item==1?polarity:irControl;
+    case FLAME:return item==0?irThreshold:item==1?irBelow:item==2?irHysteresis:analogFlameInput;
     case SENS:return enabled[item];
     case LIMITS:return *limitSettings[item];
     case DISPLAY_PAGE:return *screenSettings[item];
@@ -63,6 +67,7 @@ void changeEdit(int d){
       hi=cursor==0?1:cursor==1?airTarget:cursor==2?waterTarget:255;
       break;
     case PROTECT:hi=cursor==0?120:1;break;
+    case FLAME:hi=cursor==0?1023:cursor==2?63:1;break;
     case LIMITS:
       step=POWER_STEP;hi=100;
       if(cursor%2)lo=*limitSettings[cursor-1]+MIN_SPAN;
@@ -82,19 +87,23 @@ void saveEdit(){
     case PROTECT:
       if(cursor==0)cutoff=edit;
       else if(cursor==1){polarity=edit;pinMode(IR,polarity==1?INPUT:INPUT_PULLUP);}
-      else{
-        externalFlame=edit;
-        if(!externalFlame&&!enabled[2]&&mode==AUTO_VIEW)selectRunMode(MAN,millis());
-      }
-      dark=proved=light=false;
+      else{irControl=edit;autoWithoutIrConfirmed=false;}
+      resetFlame();
+      break;
+    case FLAME:
+      if(cursor==0)irThreshold=edit;
+      else if(cursor==1)irBelow=edit;
+      else if(cursor==2)irHysteresis=edit;
+      else analogFlameInput=edit;
+      resetFlame();
       break;
     case SENS:
       enabled[cursor]=edit;
-      if(!edit&&(cursor!=2||(mode!=MAN&&!externalFlame))){
+      if(!edit){
         selectRunMode(MAN,millis());
         if(cursor==1)manualP=0;
       }
-      dark=proved=light=false;
+      resetFlame();
       break;
     case LIMITS:*limitSettings[cursor]=edit;break;
     case DISPLAY_PAGE:*screenSettings[cursor]=edit;break;
@@ -111,6 +120,7 @@ void openRoot(){
 bool pageAction(uint32_t t){
   if(page==REG&&cursor>=4){openSubpage(cursor==4?LIMITS:TABLE);return true;}
   if(page==PROTECT&&cursor==3){openSubpage(SENS);return true;}
+  if(page==PROTECT&&cursor==4){openSubpage(FLAME);return true;}
   if(page==SERVICE&&cursor==1){openSubpage(SENS);return true;}
   if((page==SOUND||page==SERVICE)&&cursor==2){buzzer::play(buzzer::Check,t);return true;}
   if(page==SYSTEM&&cursor==0)return true;
@@ -121,6 +131,9 @@ bool pageAction(uint32_t t){
     selectRunMode(mode==DEMO?MAN:DEMO,t);home();return true;
   }
   return false;
+}
+void askMode(int next,uint32_t now){
+  edit=next;modeDialog=true;modeAskedAt=now;hasNote=false;
 }
 void controls(uint32_t t){
   int a=rotation(26,27,0),b=rotation(28,32,1);
@@ -138,7 +151,12 @@ void controls(uint32_t t){
   if(main||(page!=HOME&&t-lastUser>=60000UL)){home();cancelDialog();return;}
   if(modeDialog){
     if(alarm||diag::latchError||back||t-modeAskedAt>=modeTimeout)cancelDialog();
-    else if(ok){int selected=edit;cancelDialog();selectRunMode(selected,t);}
+    else if(ok){
+      int selected=edit;
+      bool confirmRestoredMode=mode==AUTO_VIEW&&selected==mode&&!irControl;
+      cancelDialog();
+      if(selectRunMode(selected,t,true)&&confirmRestoredMode)info(UI("ПОДТВЕРЖДЕНО / ПУСК"));
+    }
     return;
   }
   if(back){
@@ -146,7 +164,7 @@ void controls(uint32_t t){
     if(editing)cancelDialog();
     else if(page==HOME)openRoot();
     else if(page==MENU)home();
-    else if(page==LIMITS||page==TABLE||page==SENS){page=parentPage;cursor=parentCursor;}
+    else if(page==LIMITS||page==TABLE||page==SENS||page==FLAME){page=parentPage;cursor=parentCursor;}
     else openRoot();
     return;
   }
@@ -154,7 +172,7 @@ void controls(uint32_t t){
     if(alarm||diag::latchError)return;
     if(second){page=GRAPHS;return;}
     if(first&&mode!=DEMO){
-      edit=mode==MAN?AUTO_VIEW:MAN;modeDialog=true;modeAskedAt=t;hasNote=false;
+      askMode(mode==MAN?AUTO_VIEW:MAN,t);
       return;
     }
     if(mode==MAN){
@@ -170,7 +188,10 @@ void controls(uint32_t t){
     }else{
       testA=constrain(testA+a,0,50);testK=constrain(testK+b,0,120);
     }
-    if(go)startRun(t);
+    if(go){
+      if(mode==AUTO_VIEW&&!irControl&&!autoWithoutIrConfirmed)askMode(AUTO_VIEW,t);
+      else startRun(t);
+    }
     return;
   }
   if(page==GRAPHS){
@@ -200,7 +221,7 @@ void controls(uint32_t t){
     if(page==SYSTEM){
       if(confirm){
         config::restoreDefaults();
-        pinMode(IR,INPUT_PULLUP);dark=proved=light=false;
+        pinMode(IR,INPUT_PULLUP);resetFlame();autoWithoutIrConfirmed=false;
         buzzer::clear();cancelDialog();home();
       }
     }else{
@@ -247,6 +268,14 @@ void renderFault(char* out,size_t length,byte row,const char* currentWater){
       if(alarm==5)faultTemperature(out,length,"СЕЙЧАС",testK*4);
       else faultTemperature(out,length,"СЕЙЧАС",validK(millis())?cutoffWater():INT16_MIN);
     }
+  }else if(alarm==3&&diag::isAnalogFault(fault.detail)){
+    if(row==1){
+      if(fault.detail&diag::analogFaultStale)copyText(out,UI("ИК / НЕТ СВЕЖИХ ДАННЫХ"));
+      else format(out,length,UI("ИК АН ПРИ АВАРИИ %d"),fault.air);
+    }
+    if(row==2)format(out,length,UI("ПОРОГ ИК %d"),fault.water);
+    if(row==3)copyText(out,fault.detail&diag::analogFaultBelow?UI("ПЛАМЯ НИЖЕ ПОРОГА"):UI("ПЛАМЯ ВЫШЕ ПОРОГА"));
+    if(row==5&&freshIR(millis()))format(out,length,UI("ИК АН СЕЙЧАС %d"),irRaw);
   }else if(alarm==3){
     if(row==1&&(fault.detail&32))format(out,length,UI("ИК / УРОВЕНЬ %d"),(fault.detail>>3)&1);
     if(row==2&&(fault.detail&32))format(out,length,UI("ИК / ОЖИДАЛСЯ %d"),(fault.detail>>4)&1);
@@ -285,7 +314,7 @@ void render(uint32_t t){
   if(row==0)color=0x07ff;
   if(row==7)color=0xfd20;
   if(page==HOME&&modeDialog){
-    if(row==0)copyText(s,UI("СМЕНА РЕЖИМА"));
+    if(row==0)copyText(s,edit==AUTO_VIEW&&!irControl?UI("ПЕРЕЙТИ В АВТО БЕЗ ИК?"):UI("СМЕНА РЕЖИМА"));
     if(row==2)strcpy(s,modes[edit]);
     if(row==4)format(s,sizeof s,UI("ОСТАЛОСЬ %lu С"),(unsigned long)((modeTimeout-(t-modeAskedAt)+999UL)/1000UL));
     if(row==7)copyText(s,UI("ОК / МЕНЮ ОТМЕНА"));
@@ -303,8 +332,8 @@ void render(uint32_t t){
       case 3:format(s,sizeof s,UI("ВЕНТИЛЯТОР %3d%% / %3d%%"),shownFan(),mode==MAN?manualFanGoal():goalF);color=0x07ff;break;
       case 4:format(s,sizeof s,UI("НАСОС %3d%% / %3d%%"),shownPump(),mode==MAN?manualPumpGoal():goalP);color=0xfd20;break;
       case 5:if(mode==DEMO)format(s,sizeof s,UI("СТУПЕНЬ %d / 6"),stage);
-        else if(mode==AUTO_VIEW)format(s,sizeof s,UI("СТУП. %d / %s"),stage,externalFlame?"ВНЕШНЯЯ":"ИК АРДУИНО");
-        else copyText(s,externalFlame?UI("ПЛАМЯ / ВНЕШНЯЯ"):UI("ИК ВНЕ РУЧНОГО РЕЖИМА"));break;
+        else if(mode==AUTO_VIEW)format(s,sizeof s,UI("СТУП. %d / %s"),stage,irControl?"КОНТРОЛЬ ИК":"БЕЗ ИК");
+        else copyText(s,UI("ИК ВНЕ РУЧНОГО РЕЖИМА"));break;
       case 6:if(mode==DEMO)copyText(s,UI("ТОЛЬКО РАСЧЕТ"));
         else if(!enabled[1])copyText(s,UI("ТОЛЬКО ВЕНТИЛЯТОР"));
         else if(!cutoff)copyText(s,UI("ЗАЩИТА НЕ НАСТРОЕНА"));
@@ -364,7 +393,7 @@ void render(uint32_t t){
         char air[10],water[10];
         if(entry.air==INT16_MIN)copyText(air,UI("--"));else format(air,sizeof air,UI("%d"),entry.air);
         if(entry.water==INT16_MIN)copyText(water,UI("--"));else format(water,sizeof water,UI("%d"),entry.water);
-        format(s,sizeof s,UI("А10 %s / К4 %s"),air,water);
+        if(!faultData||!diag::isAnalogFault(entry.detail))format(s,sizeof s,UI("А10 %s / К4 %s"),air,water);
       }
       if(row==6)format(s,sizeof s,UI("%s / %u"),recordMode<=DEMO?modes[recordMode]:"--",recordStage);
       if(faultData&&!journalTiming&&(why==2||why==5)){
@@ -374,7 +403,10 @@ void render(uint32_t t){
       }else if(faultData&&!journalTiming&&why==1&&row==5){
         strcpy(s,maxFaultText(entry.detail));
       }else if(faultData&&!journalTiming&&why==3&&row==5){
-        format(s,sizeof s,UI("ИК %u / ОЖИДАЛСЯ %u"),(entry.detail>>3)&1,(entry.detail>>4)&1);
+        if(diag::isAnalogFault(entry.detail)){
+          if(entry.detail&diag::analogFaultStale)format(s,sizeof s,UI("ИК НЕТ ДАННЫХ / %d"),entry.water);
+          else format(s,sizeof s,UI("ИК АН %d / ПОРОГ %d"),entry.air,entry.water);
+        }else format(s,sizeof s,UI("ИК %u / ОЖИДАЛСЯ %u"),(entry.detail>>3)&1,(entry.detail>>4)&1);
       }
     }
   }else if(page==MENU){
@@ -388,11 +420,12 @@ void render(uint32_t t){
     else if(row<7)format(s,sizeof s,UI("%u    %3d%%    %3d%%"),row,level(fminPct,fmaxPct,row),level(pminPct,pmaxPct,row));
   }else{
     const char* const* labels=page==TEMPS?temperatureLabels:page==REG?regulation:page==PROTECT?protectionLabels:
-      page==LIMITS?bounds:page==SENS?sensors:page==DISPLAY_PAGE?screenLabels:page==SOUND?soundLabels:
+      page==LIMITS?bounds:page==SENS?sensors:page==FLAME?flameLabels:page==DISPLAY_PAGE?screenLabels:page==SOUND?soundLabels:
       page==SERVICE?serviceLabels:systemLabels;
     if(!row){
       if(page==LIMITS)copyText(s,UI("ПРЕДЕЛЫ"));
       else if(page==SENS)copyText(s,UI("ДАТЧИКИ"));
+      else if(page==FLAME)copyText(s,UI("НАСТРОЙКА ИК"));
       else strcpy(s,menuNames[menuCursor]);
     }else if(row==7){
       if(page==SYSTEM&&editing)copyText(s,UI("ОК / СБРОСИТЬ"));
@@ -402,17 +435,24 @@ void render(uint32_t t){
       byte i=row-1;
       bool selected=cursor==i;
       if(selected)color=editing?0xfd20:0x07e0;
-      bool value=page==TEMPS||page==LIMITS||page==SENS||(page==REG&&i<4)||
+      bool value=page==TEMPS||page==LIMITS||page==SENS||page==FLAME||(page==REG&&i<4)||
         (page==PROTECT&&i<3)||((page==DISPLAY_PAGE||page==SOUND)&&i<2);
       int v=0;
       if(value)v=selected&&editing?edit:getValue(i);
       if(!value)strcpy(s,labels[i]);
       else if(page==REG&&i==0)format(s,sizeof s,UI("%s / %s"),labels[i],v?"АНТИФРИЗ":"ВОЗДУХ");
       else if(page==SOUND&&i==0)copyText(s,v==1?UI("ЗУММЕР / АКТИВНЫЙ"):v==2?UI("ЗУММЕР / ПАССИВНЫЙ"):UI("ЗУММЕР / ВЫКЛ"));
-      else if(page==PROTECT&&i==2)copyText(s,v?UI("ПЛАМЯ / ВНЕШНЯЯ"):UI("ПЛАМЯ / ИК АРДУИНО"));
+      else if(page==PROTECT&&i==2)copyText(s,v?UI("КОНТРОЛЬ ИК / ВКЛ"):UI("КОНТРОЛЬ ИК / ВЫКЛ"));
+      else if(page==FLAME&&i==1)copyText(s,v?UI("ПЛАМЯ НИЖЕ ПОРОГА"):UI("ПЛАМЯ ВЫШЕ ПОРОГА"));
+      else if(page==FLAME&&i==3)copyText(s,v?UI("ИК ВХОД / АНАЛОГ"):UI("ИК ВХОД / ЦИФРА"));
       else if(page==PROTECT&&(i==0?v==0:v<0))format(s,sizeof s,UI("%s / НЕ ЗАДАНО"),labels[i]);
       else format(s,sizeof s,UI("%s / %d"),labels[i],v);
     }
+    if(page==FLAME&&row==5){
+      if(freshIR(t))format(s,sizeof s,UI("ИК АН %d / ЦИФ %d"),irRaw,irLevel);
+      else copyText(s,UI("ИК / НЕТ ДАННЫХ"));
+    }
+    if(page==FLAME&&row==6&&freshIR(t))copyText(s,analogSignal?UI("ПЛАМЯ"):UI("НЕТ ПЛАМЕНИ"));
     if(page==SERVICE&&row==4)copyText(s,UI("АВТОМАТИКА АВТОНОМНА"));
     if(page==SENS&&row>=4&&row<=6){
       if(row==4)format(s,sizeof s,UI("ВОЗДУХ %s"),a);

@@ -5,7 +5,7 @@ uint32_t lastK=0,lastAir=0;
 bool kRead=false;
 byte kFrameFlags=0;
 int humidity=-1;
-int air10=-1, coolant4=-1, irRaw=0, irLevel=0;
+int air10=-1, coolant4=-1;
 void sensorsBegin(){
   pinMode(AIR,INPUT_PULLUP);pinMode(IR,INPUT_PULLUP);
   digitalWrite(KCS,HIGH);pinMode(KCS,OUTPUT);pinMode(KCLK,OUTPUT);
@@ -42,7 +42,7 @@ int readAir(){
   return 10*data[2]+data[3];
 }
 void sample(uint32_t now,const bool* enabled){
-  static uint32_t d=0,k=0,r=0;
+  static uint32_t d=0,k=0;
   static bool low=false;
   if(!enabled[0]){
     if(low)pinMode(AIR,INPUT_PULLUP);
@@ -53,7 +53,4 @@ void sample(uint32_t now,const bool* enabled){
   }
   if(!enabled[1]){kRead=false;coolant4=-1;}
   else if(now-k>=400){coolant4=readK();k=lastK=now;kRead=true;}
-  if(!enabled[2]){irLevel=-1;irRaw=-1;return;}
-  irLevel=digitalRead(IR);
-  if(now-r>=100){irRaw=analogRead(A0);r=now;}
 }

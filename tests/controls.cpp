@@ -61,7 +61,7 @@ int main(){
   while(cursor!=2)moveMenu();
   click(43);assert(page==PROTECT);
   click(43);changeValue();click(29);assert(cutoff==81);
-  moveMenu();moveMenu();click(43);changeValue();click(29);assert(externalFlame);
+  moveMenu();moveMenu();click(43);turn(32,28);click(29);assert(!irControl);
   holdMenu();
   click(30);assert(running()&&diag::fault.limit==80);
   click(43);assert(modeDialog);

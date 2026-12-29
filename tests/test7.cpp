@@ -18,13 +18,13 @@ int main(){
  turn(26,27);turn(28,32);click(30);tick(300);assert(fan==5&&!pump);click(31);
  enabled[1]=true;
  // Manual estimates do not depend on IR polarity, enablement, or signal.
- const int configuredPolarity=polarity;polarity=-1;enabled[2]=false;
+ const int configuredPolarity=polarity;polarity=-1;irControl=false;
  tick(100);turn(28,32);click(30);tick(2200);
  assert(running()&&pump==5&&!watching);
  assert(config::valid(config::capture()));
  assert(!selectRunMode(AUTO_VIEW,clockMs)&&mode==MAN);
  click(31);
- enabled[2]=true;polarity=configuredPolarity;
+ irControl=true;polarity=configuredPolarity;
  irLevel=1;tick(100);click(30);irLevel=0;tick(600);
  assert(proved&&!watching);
  irLevel=1;tick(1);assert(!alarm&&running());

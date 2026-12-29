@@ -152,7 +152,7 @@ void labels(byte id,uint32_t t){
   int kk=demo?testK*4:enabled[1]&&validK(t)?waterValue():INT16_MIN;
   byte rn=mode==MAN?rankNow():stage;
   switch(id){
-    case 0:field(id,201,7,67,19,"РУ8.4",0,0x87ff,0x224c);break;
+    case 0:field(id,201,7,67,19,"РУ8.5",0,0x87ff,0x224c);break;
     case 1:format(s,60,UI("СТУП. %d / 6"),rn);field(id,272,6,76,21,s,0,WH,NAV);break;
     case 2:field(id,354,6,114,21,demo?"МОДЕЛЬ":calc?"АВТО":"РУЧНОЙ",0,WH,0x034c);break;
     case 3:temperature(s,kk,4);field(id,221,68,124,39,s,kk>=400?2:3,RED,ICE);break;
@@ -167,7 +167,7 @@ void labels(byte id,uint32_t t){
     case 11:format(s,60,UI("%d%%"),shownPump());field(id,253,194,104,31,s,3,0xba40,BG);break;
     case 12:format(s,60,UI("%d%%"),mode==MAN?manualFanGoal():goalF);field(id,0,164,50,16,s,0,NAV,BG);break;
     case 13:format(s,60,UI("ЗАД. %d%%"),mode==MAN?manualPumpGoal():goalP);field(id,292,269,87,18,s,0,NAV,BG);break;
-    case 14:field(id,78,293,93,22,alarm?"АВАРИЯ":waiting()?"ЖДУ ИК":diag::waterBad?"ОШ. К":diag::airBad?"ОШ. А":running()&&calc&&limited?"ПРЕДЕЛ":externalFlame?"ВНЕШ. АВТ.":mode==MAN?"ИК ВНЕ РЕЖ.":proved?"ИК ДА":"ИК НЕТ",0,alarm?0xfb28:mode!=MAN&&proved?0x67d5:GOLD,NAV);break;
+    case 14:field(id,78,293,93,22,alarm?"АВАРИЯ":waiting()?"ЖДУ ИК":diag::waterBad?"ОШ. К":diag::airBad?"ОШ. А":running()&&calc&&limited?"ПРЕДЕЛ":mode==MAN?"ИК ВНЕ РЕЖ.":!irControl?"БЕЗ ИК":proved?"ИК ДА":"ИК НЕТ",0,alarm?0xfb28:mode!=MAN&&proved?0x67d5:GOLD,NAV);break;
     case 15:field(id,244,293,75,22,aa==INT16_MIN?"--":aa<airTarget*10?"ДА":"НЕТ",0,GOLD,NAV);break;
     case 16:if(cutoff)format(s,60,UI("%d°С"),cutoff);else copyText(s,UI("--"));field(id,399,293,77,22,s,1,WH,NAV);break;
     case 17:
@@ -196,7 +196,7 @@ bool active(uint32_t t){
     return true;
   }
   if(!main)return false;
-  byte n=animations&&(mode==DEMO||(mode==AUTO_VIEW&&proved))?rankNow():0;
+  byte n=animations&&(mode==DEMO||(mode==AUTO_VIEW&&irControl&&proved))?rankNow():0;
   byte amount=animations&&pump?1+(pump-1)/34:0;
   if(prevValve!=0){valve();labels(9,t);prevValve=0;return true;}
   static byte next=0;

@@ -26,7 +26,7 @@ void click(byte pinNumber){
 int main(){
   setup();released();
   cutoff=80;coolant4=180;waterTarget=60;
-  enabled[2]=false;polarity=-1;
+  irControl=false;polarity=-1;
   fminPct=20;fmaxPct=45;pminPct=10;pmaxPct=80;
   step(40);click(30);assert(running());released();
   turn(28,32);assert(manualP==5&&!manualF);
@@ -68,7 +68,7 @@ int main(){
 
   cutoff=80;mode=DEMO;click(30);assert(running()&&stage>0&&pump>0);released();
   click(31);released();
-  enabled[2]=true;polarity=0;irLevel=1;
+  irControl=true;polarity=0;irLevel=1;
   mode=AUTO_VIEW;step();click(30);
   assert(waiting());released();
   irLevel=0;step();step(500);
@@ -78,8 +78,9 @@ int main(){
 
   drain();setup();assert(alarm==3&&!running());released();
   step();pin[31]=LOW;step();step(2000);drain();pin[31]=HIGH;step();step(30);
-  mode=AUTO_VIEW;cutoff=80;externalFlame=true;enabled[2]=false;polarity=-1;
+  mode=AUTO_VIEW;cutoff=80;irControl=false;polarity=-1;
   fminPct=20;fmaxPct=45;pminPct=15;pmaxPct=60;
+  click(30);assert(modeDialog&&!running());click(42);assert(!running());
   click(30);assert(running()&&!waiting()&&fanOutput.percent==45&&pumpOutput.percent==60);
   EEPROM.broken=true;
   diag::enqueue(diag::Mode);stats::reset();

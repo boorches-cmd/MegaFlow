@@ -1,4 +1,4 @@
-// Mega 2560. RU8.4. Силовые команды выключены при включении контроллера.
+// Mega 2560. RU8.5. Силовые команды выключены при включении контроллера.
 #include <Arduino.h>
 #include <avr/wdt.h>
 #include "ResetCause.h"
@@ -12,9 +12,10 @@ int airTrim=0,waterTrim=0,animations=1;
 int airTarget=22,waterTarget=60,cutoff=100,polarity=-1;
 int fminPct=10,fmaxPct=90,pminPct=10,pmaxPct=90;
 #include "Stages.h"
-bool enabled[3]={true,true,true};
-bool externalFlame=false;
-const byte HOME=0, MENU=1, TEMPS=2, LIMITS=3, SENS=4, TABLE=5, REG=6, SERVICE=7, JOURNAL=8, GRAPHS=9, STATS=10, PROTECT=11, DISPLAY_PAGE=12, SOUND=13, SYSTEM=14;
+bool enabled[2]={true,true};
+#include "Flame.h"
+bool autoWithoutIrConfirmed=false;
+const byte HOME=0, MENU=1, TEMPS=2, LIMITS=3, SENS=4, TABLE=5, REG=6, SERVICE=7, JOURNAL=8, GRAPHS=9, STATS=10, PROTECT=11, DISPLAY_PAGE=12, SOUND=13, SYSTEM=14, FLAME=15;
 const byte MAN=0,AUTO_VIEW=1,DEMO=2;
 byte mode=MAN,page=HOME,cursor=0,alarm=0;
 int edit=-1,manualF=0,manualP=0,fan=0,pump=0,goalF=0,goalP=0;
@@ -29,9 +30,8 @@ bool inheritedFan=false,inheritedPump=false;
 int transferFan=0,transferPump=0;
 int manualFanGoal(){return inheritedFan?transferFan:manualF;}
 int manualPumpGoal(){return inheritedPump?transferPump:manualP;}
-bool dark=false,light=false,proved=false;
 bool resetReady=false,resetting=false;
-uint32_t litAt,resetAt,began,fanAt,pumpAt;
+uint32_t resetAt,began,fanAt,pumpAt;
 enum Key : byte { MenuKey, OkKey, StartKey, EncoderOne, EncoderTwo };
 const byte keys[]={38,42,30,43,29};
 constexpr byte stopPin=31;
@@ -56,7 +56,10 @@ int airValue(){return air10+10*airTrim;}
 int waterValue(){return coolant4+4*waterTrim;}
 bool validK(uint32_t t){return kRead&&coolant4>0&&t-lastK<800UL;}
 bool validA(uint32_t t){return air10>=0&&t-lastAir<3500UL;}
-bool critical(){return enabled[1]&&(externalFlame||enabled[2]);}
+bool autoSensorsEnabled(){return enabled[0]&&enabled[1];}
+bool autoFlameProved(uint32_t t){
+  return irControl?proved&&(!analogFlameInput||freshIR(t)):autoWithoutIrConfirmed;
+}
 int cutoffWater(){return max(coolant4,waterValue());}
 #include "Diagnostics.h"
 bool valveCloseRequested(){return (alarm!=0&&alarm!=5)||diag::latchError;}
@@ -89,16 +92,11 @@ void trip(byte why){
   resetReady=resetting=false;
 }
 void protection(uint32_t t){
-  bool signal=enabled[2]&&!externalFlame&&polarity>=0&&irLevel==polarity;
-  if(!signal){dark=enabled[2]&&!externalFlame&&polarity>=0;light=proved=false;}
-  else if(dark){
-    if(!light){litAt=t;light=true;}
-    proved=t-litAt>=500UL;
-  }
+  checkFlame(t);
   if(running() && mode!=DEMO){
     if(enabled[1] && cutoff && !validK(t))trip(1);
     else if(enabled[1] && cutoff && cutoffWater()>=4*cutoff)trip(2);
-    else if(mode==AUTO_VIEW && watching && !externalFlame && !proved)trip(3);
+    else if(mode==AUTO_VIEW && watching && irControl && !autoFlameProved(t))trip(3);
     else if((mode==AUTO_VIEW||keepTemperatureChecks)&&(!validA(t)||!validK(t)))trip(4);
   }
   if(!alarm&&!diag::latchError)return;
@@ -140,13 +138,14 @@ void startRun(uint32_t t){
     if(enabled[1] && cutoffWater()>=4*cutoff){trip(2);return;}
   }else{
     if(!cutoff||cutoff<=waterTarget){info(UI("ПРОВЕРЬТЕ ОТСЕЧКУ"));return;}
-    if(mode==AUTO_VIEW&&!externalFlame&&polarity<0){info(UI("ЗАДАЙТЕ ПОЛЯРНОСТЬ"));return;}
-    if(mode==AUTO_VIEW&&(!validA(t)||!validK(t)||!enabled[0]||!critical())){
+    if(mode==AUTO_VIEW&&irControl&&!flameConfigured()){info(UI("НАСТРОЙТЕ ВХОД ИК"));return;}
+    if(mode==AUTO_VIEW&&(!validA(t)||!validK(t)||!autoSensorsEnabled())){
       info(UI("ПРОВЕРЬТЕ ДАТЧИКИ"));return;
     }
     int k=mode==DEMO?testK*4:waterValue();
     if((mode==DEMO?k:cutoffWater())>=4*cutoff){trip(mode==DEMO?5:2);return;}
-    waitIR=mode==AUTO_VIEW&&!externalFlame&&!proved;
+    if(mode==AUTO_VIEW&&!irControl&&!autoWithoutIrConfirmed)return;
+    waitIR=mode==AUTO_VIEW&&irControl&&!autoFlameProved(t);
     if(!waitIR)calculate(t,mode==DEMO?testA*10:airValue(),k,true);
   }
   state=waitIR?State::WaitIR:State::Simulating;
@@ -157,18 +156,23 @@ void startRun(uint32_t t){
   diag::enqueue(diag::Start);
   buzzer::play(buzzer::Start,t);
 }
-bool selectRunMode(int next,uint32_t t){
-  if(next==mode)return true;
-  if(next==AUTO_VIEW&&(!enabled[0]||!critical())){
+bool selectRunMode(int next,uint32_t t,bool allowWithoutIr=false){
+  if(next==AUTO_VIEW&&!irControl&&!allowWithoutIr)return false;
+  if(next==AUTO_VIEW&&!autoSensorsEnabled()){
     info(UI("ПРОВЕРЬТЕ ДАТЧИКИ"));return false;
   }
-  if(!running()){mode=next;diag::enqueue(diag::Mode);return true;}
+  if(!running()){
+    if(next!=mode){mode=next;diag::enqueue(diag::Mode);}
+    autoWithoutIrConfirmed=mode==AUTO_VIEW&&!irControl;
+    return true;
+  }
+  if(next==mode)return true;
   if(waiting() || mode==DEMO || next==DEMO){
     info(UI("СНАЧАЛА СТОП"));return false;
   }
   if(next==AUTO_VIEW){
     if(!validA(t)||!validK(t)||
-       cutoff<=waterTarget||(!externalFlame&&(!proved||polarity<0))){
+       cutoff<=waterTarget||(irControl&&(!flameConfigured()||!autoFlameProved(t)))){
       info(UI("АВТО НЕДОСТУПЕН"));return false;
     }
     transferFan=fan;transferPump=pump;
@@ -187,17 +191,18 @@ bool selectRunMode(int next,uint32_t t){
     stage=0;
   }
   mode=next;
+  autoWithoutIrConfirmed=mode==AUTO_VIEW&&!irControl;
   diag::enqueue(diag::Mode);
   return true;
 }
 void advance(uint32_t t){
   if(!running())return;
   if(mode!=MAN){
-    if(mode==AUTO_VIEW&&!externalFlame&&polarity<0){info(UI("ЗАДАЙТЕ ПОЛЯРНОСТЬ"));return;}
+    if(mode==AUTO_VIEW&&irControl&&!flameConfigured()){info(UI("НАСТРОЙТЕ ВХОД ИК"));return;}
     int k=mode==DEMO?testK*4:waterValue();
     if(k>=cutoff*4){trip(mode==DEMO?5:2);return;}
     if(waiting()){
-      if(!proved)return;
+      if(!autoFlameProved(t))return;
       state=State::Simulating;watching=true;
       calculate(t,airValue(),k,true);
     }
@@ -238,8 +243,12 @@ void applyPowerOutputs(uint32_t now){
     if(cutoffWater()>=4*cutoff){trip(2);return;}
   }
   if(mode==AUTO_VIEW){
-    if(!critical()||cutoff<=waterTarget){stopRun();return;}
-    if(!externalFlame&&!proved){trip(3);return;}
+    if(!autoSensorsEnabled()||cutoff<=waterTarget){stopRun();return;}
+    if(!autoFlameProved(now)){
+      if(irControl)trip(3);
+      else stopRun();
+      return;
+    }
   }
   if((mode==AUTO_VIEW||keepTemperatureChecks)&&(!enabled[0]||!validA(now))){trip(4);return;}
   // The simulated 60% startup value must not exceed the selected target
@@ -267,7 +276,8 @@ void setup(){
   Serial.begin(115200);sensorsBegin();lcd::init();
   buttons=ButtonState{};
   state=State::SelfTest;home();cancelDialog();
-  dark=light=proved=resetReady=resetting=false;
+  resetReady=resetting=autoWithoutIrConfirmed=false;
+  resetFlame();
   config::load();
   pinMode(IR,polarity==1?INPUT:INPUT_PULLUP);
   stats::begin(millis());history::begin(millis());
@@ -288,7 +298,8 @@ bool serviceRetainedAlarm(uint32_t now){
 void loop(){
   wdt_reset();telemetry::trackLoop(micros());
   if(stopPressed()&&running()){stopRun();home();editing=false;}
-  sample(millis(),enabled);uint32_t t=millis();
+  sample(millis(),enabled);
+  sampleFlame(millis());uint32_t t=millis();
   stats::tally(t);
   protection(t);controls(t);
   // Recheck after UI processing before advancing the request.

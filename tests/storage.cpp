@@ -36,10 +36,10 @@ void migration(){
   service(1);service(30001);finishWrite(30001);setup();
   assert(airTrim==-4&&waterTrim==3&&nightMode&&!animations&&!buzzer::keySound&&buzzer::buzzerType==2);
   EEPROM=MockEEPROM{};setup();
-  mode=MAN;enabled[2]=false;polarity=-1;manualP=25;
+  mode=MAN;irControl=false;polarity=-1;manualP=25;
   service(0);service(30000);finishWrite(30000);
   setup();
-  assert(mode==MAN&&!enabled[2]&&polarity==-1&&manualP==25&&!running());
+  assert(mode==MAN&&!irControl&&polarity==-1&&manualP==25&&!running());
 
 
 }
@@ -108,5 +108,26 @@ int main(){
   EEPROM.broken=false;
   restoreDefaults();service(clockMs);finishWrite(clockMs);
   assert(!blocked());setup();assert(!blocked()&&cutoff==100&&waterTarget==60);
+  EEPROM=MockEEPROM{};
+  Record v3={committed,3,12,{23,61,83,1,15,90,10,90,11,AUTO_VIEW,35,40,1,2,3,9,7,12,3,6},0};
+  v3.crc=checksum(v3);
+  memcpy(EEPROM.bytes+slotStart,&v3,sizeof v3);
+  setup();
+  assert(mode==AUTO_VIEW&&!irControl&&!autoWithoutIrConfirmed&&polarity==0);
+  assert(airTarget==23&&waterTarget==61&&cutoff==83&&manualP==40&&pmaxPct==90);
+  assert(airTrim==-3&&waterTrim==2&&nightMode&&animations&&buzzer::buzzerType==2);
+  assert(!analogFlameInput&&irThreshold==512&&irHysteresis==16);
+  for(int threshold=0;threshold<=1023;threshold++){
+    irThreshold=threshold;irHysteresis=threshold%64;irBelow=threshold%2;
+    Values packed=capture();assert(valid(packed));apply(packed);
+    assert(irThreshold==threshold&&irHysteresis==threshold%64&&irBelow==bool(threshold%2));
+  }
+  analogFlameInput=true;irBelow=true;irHysteresis=63;
+  service(clockMs);service(clockMs+30000);finishWrite(clockMs+30000);
+  setup();
+  assert(active==1&&sequence==13&&irThreshold==1023&&irHysteresis==63&&irBelow&&analogFlameInput);
+  assert(!irControl&&!autoWithoutIrConfirmed&&mode==AUTO_VIEW&&!blocked());
+  EEPROM.bytes[slotStart+sizeof(Record)+5]^=1;
+  setup();assert(active==0&&mode==AUTO_VIEW&&!irControl&&!autoWithoutIrConfirmed&&!analogFlameInput);
   puts("RU7 EEPROM regression OK");
 }

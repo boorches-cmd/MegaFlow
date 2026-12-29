@@ -6,18 +6,33 @@ namespace config {
 struct Values {
   byte air, water, limit, irCode, fLo, fHi, pLo, pHi, sensors, selected, manualAir, manualOil, waterFirst, airH, waterH, seconds, airOffset, waterOffset, screen, sound;
 };
+// Format 4 keeps both 28-byte slots at their existing addresses. The upper
+// bits of the sound, sensors and IR bytes carry the ten ADC threshold bits.
+constexpr byte formatVersion=4;
+void packFlame(Values& v,bool control,bool analog,bool below,int threshold,int hysteresis){
+  v.irCode=(v.irCode&3)|(analog<<2)|(below<<3)|((threshold&0x200)>>5);
+  v.sensors=(v.sensors&3)|(control<<2)|((threshold&0x1e0)>>1);
+  v.screen=(v.screen&3)|(hysteresis<<2);
+  v.sound=(v.sound&7)|((threshold&0x1f)<<3);
+}
 Values capture(){
-  return {byte(airTarget),byte(waterTarget),byte(cutoff),byte(polarity+1),
-          byte(fminPct),byte(fmaxPct),byte(pminPct),byte(pmaxPct),
-          byte(enabled[0]|enabled[1]<<1|enabled[2]<<2|externalFlame<<3),mode,byte(manualF),byte(manualP),
-          byte(priorityWater),byte(airBand),byte(waterBand),byte(intervalSec),byte(airTrim+10),byte(waterTrim+10),
-          byte(nightMode|animations<<1),byte(buzzer::buzzerType|buzzer::keySound<<2)};
+  Values v={byte(airTarget),byte(waterTarget),byte(cutoff),byte(polarity+1),
+            byte(fminPct),byte(fmaxPct),byte(pminPct),byte(pmaxPct),
+            byte(enabled[0]|enabled[1]<<1),mode,byte(manualF),byte(manualP),
+            byte(priorityWater),byte(airBand),byte(waterBand),byte(intervalSec),byte(airTrim+10),byte(waterTrim+10),
+            byte(nightMode|animations<<1),byte(buzzer::buzzerType|buzzer::keySound<<2)};
+  packFlame(v,irControl,analogFlameInput,irBelow,irThreshold,irHysteresis);
+  return v;
 }
 void apply(const Values& v){
-  airTarget=v.air; waterTarget=v.water; cutoff=v.limit; polarity=int(v.irCode)-1;
+  airTarget=v.air; waterTarget=v.water; cutoff=v.limit; polarity=int(v.irCode&3)-1;
   fminPct=v.fLo; fmaxPct=v.fHi; pminPct=v.pLo; pmaxPct=v.pHi;
-  for(byte i=0;i<3;i++)enabled[i]=v.sensors&(1<<i);
-  externalFlame=v.sensors&8;
+  for(byte i=0;i<2;i++)enabled[i]=v.sensors&(1<<i);
+  irControl=v.sensors&4;
+  analogFlameInput=v.irCode&4;
+  irBelow=v.irCode&8;
+  irThreshold=((v.irCode&16)<<5)|((v.sensors&0xf0)<<1)|(v.sound>>3);
+  irHysteresis=v.screen>>2;
   mode=v.selected; manualF=v.manualAir; manualP=v.manualOil;
   priorityWater=v.waterFirst; airBand=v.airH; waterBand=v.waterH; intervalSec=v.seconds;
   airTrim=int(v.airOffset)-10;waterTrim=int(v.waterOffset)-10;
@@ -26,15 +41,23 @@ void apply(const Values& v){
 }
 bool percent(byte x){return x<=100 && x%POWER_STEP==0;}
 bool valid(const Values& v){
-  return v.airOffset<=20 && v.waterOffset<=20 && v.screen<=3 && v.sound<=6 && (v.sound&3)!=3 && v.waterFirst<=1 && v.airH>=1 && v.airH<=v.air &&
+  return v.airOffset<=20 && v.waterOffset<=20 && (v.sound&3)!=3 && v.waterFirst<=1 && v.airH>=1 && v.airH<=v.air &&
     v.waterH>=1 && v.waterH<=v.water && v.seconds>=1 &&
     v.air>=1 && v.air<=50 && v.water>=1 && v.water<=119 &&
-    v.limit<=120 && v.irCode<=2 && v.sensors<=15 && v.selected<=DEMO &&
-    (v.selected!=AUTO_VIEW || ((v.sensors&3)==3 && (v.sensors&12))) &&
+    v.limit<=120 && (v.irCode&3)<=2 && v.irCode<32 && !(v.sensors&8) && v.selected<=DEMO &&
+    (v.selected!=AUTO_VIEW || (v.sensors&3)==3) &&
     (!v.manualOil || (v.sensors&2)!=0) &&
     percent(v.manualAir) && percent(v.manualOil) &&
     percent(v.fLo) && percent(v.fHi) && v.fHi-v.fLo>=MIN_SPAN &&
     percent(v.pLo) && percent(v.pHi) && v.pHi-v.pLo>=MIN_SPAN;
+}
+bool legacyValuesValid(const Values& v){
+  return v.screen<=3&&v.sound<=6&&v.irCode<=2&&v.sensors<=15&&
+    (v.selected!=AUTO_VIEW||((v.sensors&3)==3&&(v.sensors&12)));
+}
+void upgradeFlame(Values& v){
+  bool usedIR=(v.sensors&4)&&!(v.sensors&8);
+  packFlame(v,usedIR,false,false,defaultIrThreshold,defaultIrHysteresis);
 }
 struct __attribute__((packed)) Record {
   byte marker, version;
@@ -78,7 +101,12 @@ template<class T> uint16_t checksum(const T& r){
 }
 bool readSlot(int slot,Record& r){
   EEPROM.get(slotStart+slot*sizeof r,r);
-  return r.marker==committed && r.version==3 && checksum(r)==r.crc && valid(r.values);
+  if(r.marker!=committed||checksum(r)!=r.crc)return false;
+  if(r.version==formatVersion)return valid(r.values);
+  if(r.version!=3||!legacyValuesValid(r.values))return false;
+  Values upgraded=r.values;
+  upgradeFlame(upgraded);
+  return valid(upgraded);
 }
 bool blank(const Record& r){
   const byte* data=reinterpret_cast<const byte*>(&r);
@@ -90,7 +118,11 @@ template<class T> bool readPrevious(int addr,byte version,T& r,Values& values){
   EEPROM.get(addr,r);
   if(r.marker!=committed || r.version!=version || checksum(r)!=r.crc)return false;
   values=defaults;
+  values.screen&=3;
+  values.sound&=7;
   memcpy(&values,r.values,sizeof r.values);
+  if(!legacyValuesValid(values))return false;
+  upgradeFlame(values);
   return valid(values);
 }
 template<class T> bool migrate(int addr,byte version){
@@ -107,7 +139,9 @@ void load(){
   bool first=readSlot(0,a),second=readSlot(1,b);
   active=second && (!first || int32_t(b.sequence-a.sequence)>0)?1:first?0:-1;
   const Record& newest=active==1?b:a;
-  saved=observed=active<0?defaults:newest.values;
+  saved=active<0?defaults:newest.values;
+  if(active>=0&&newest.version==3)upgradeFlame(saved);
+  observed=saved;
   sequence=active<0?0:newest.sequence;
   dirty=failed=recovery=factoryPending=false; step=0;
   apply(saved);
@@ -141,7 +175,7 @@ void service(uint32_t now){
   if(!step){
     if(failed||(!factoryPending&&(!dirty||now-changedAt<30000UL)))return;
     if(!valid(current)){failed=recovery=true;info(UI("ПАМЯТЬ / НАСТРОЙКИ"));return;}
-    pending={committed,3,sequence+1,current,0};
+    pending={committed,formatVersion,sequence+1,current,0};
     pending.crc=checksum(pending);
     EEPROM.update(base,0);
     step=1;

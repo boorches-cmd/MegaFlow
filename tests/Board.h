@@ -92,7 +92,8 @@ struct MockSpi {
 } SPDR;
 #endif
 #define A0 54
-int analogRead(int){return 512;}
+int adcValue=512;
+int analogRead(int p){assert(p==A0);return adcValue;}
 uint32_t micros(){static int t;return t++;}
 void delayMicroseconds(int){}
 #include "../MegaFlowRU8/MegaFlowRU8.ino"

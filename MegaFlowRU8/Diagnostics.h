@@ -32,6 +32,8 @@ struct __attribute__((packed)) Alarm {
   uint16_t crc;
 };
 constexpr byte reason(byte detail){return detail&7;}
+constexpr byte analogFault=64,analogFaultBelow=8,analogFaultStale=16;
+bool isAnalogFault(byte detail){return reason(detail)==3&&(detail&analogFault);}
 constexpr byte faultFormat=128;
 bool knownAlarm(byte code){return code<=5||code==7;}
 struct __attribute__((packed)) Entry {
@@ -84,9 +86,17 @@ void captureFault(byte why){
   if(why==1){
     byte status=!kRead||now-lastK>=800UL?1:kFrameFlags&2?2:kFrameFlags?3:4;
     detail|=byte(status<<3);
-  }else if(why==3)detail|=32|byte((irLevel!=0)<<3)|byte((polarity==1)<<4);
+  }else if(why==3){
+    if(analogFlameInput)detail|=analogFault|(irBelow?analogFaultBelow:0)|(freshIR(now)?0:analogFaultStale);
+    else detail|=32|byte((irLevel!=0)<<3)|byte((polarity==1)<<4);
+  }
   fault={0,0,snapshotAir(now),why==2?int16_t(cutoffWater()):snapshotWater(now),
          detail,byte(why==2||why==5?cutoff:0),0};
+  if(isAnalogFault(detail)){
+    // Code 3 with the analog flag uses these two snapshot fields for ADC data.
+    fault.air=irRaw;
+    fault.water=irThreshold;
+  }
   enqueue(Fault,why);
 }
 void persistAlarm(const Alarm& record){latch.start(record);}
