@@ -22,7 +22,39 @@ void turn(byte a,byte b){
 void click(byte pinNumber){
   pin[pinNumber]=LOW;step();step(30);pin[pinNumber]=HIGH;step();step(30);
 }
+void sharedRamp(){
+  setup();
+  clockMs=UINT32_MAX-150;
+  cutoff=80;coolant4=180;
+  manualF=manualP=45;
+  fminPct=pminPct=0;fmaxPct=pmaxPct=100;
+  step(40);startRun(clockMs);
+  assert(running()&&!fan&&!pump);
+  step(79);released();
+  for(int expected=2;expected<=44;expected+=2){
+    step(1);
+    assert(fan==expected&&pump==expected&&fanOutput.percent==expected);
+    assert(pumpOutput.percent==max(10,expected));
+    step(79);
+    assert(fan==expected&&pump==expected);
+  }
+  step(1);assert(fan==45&&pump==45);
+  manualF=manualP=40;
+  step(79);assert(fan==45&&pump==45);
+  step(1);assert(fan==43&&pump==43&&shownFan()==43&&shownPump()==43);
+  step(80);assert(fan==41&&pump==41);
+  step(80);assert(fan==40&&pump==40);
+  manualF=manualP=0;step();released();
+  assert(running());
+  manualF=manualP=100;
+  for(int i=0;i<50;i++)step(80);
+  assert(shownFan()==100&&shownPump()==95);
+  assert(pin[5]==255&&pin[7]==242);
+  pin[31]=LOW;step();assert(!running());released();
+  pin[31]=HIGH;
+}
 int main(){
+  sharedRamp();
   setup();released();
   cutoff=80;coolant4=180;waterTarget=60;
   irControl=false;polarity=-1;
@@ -51,13 +83,13 @@ int main(){
   assert(!running());released();
   pin[31]=HIGH;step();step(30);
 
-  manualP=35;click(30);assert(pumpOutput.percent>0);
+  manualP=35;click(30);step(80);assert(pumpOutput.percent>0);
   coolant4=320;step();assert(alarm==2&&!running());released();
   coolant4=180;step();
   pin[31]=LOW;step();step(2000);pin[31]=HIGH;step();step(30);
   assert(!alarm&&!running());released();
 
-  manualP=35;click(30);assert(running()&&pumpOutput.percent>0);
+  manualP=35;click(30);step(80);assert(running()&&pumpOutput.percent>0);
   kRead=false;
   applyPowerOutputs(clockMs);assert(alarm==1&&!running());released();
   setup();assert(!alarm&&state==State::SelfTest&&!running());released();

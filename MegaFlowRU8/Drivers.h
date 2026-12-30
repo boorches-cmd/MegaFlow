@@ -14,6 +14,18 @@ int rotation(byte clk, byte dt, byte index){
   return 0;
 }
 
+void rampDuty(int& duty,int target,uint32_t& lastStep,uint32_t now){
+  if(!target){duty=0;return;}
+  if(now-lastStep>=80UL){
+    lastStep=now;
+    duty+=constrain(target-duty,-2,2);
+  }
+}
+
+byte boundedDuty(int duty,int minimum,int maximum){
+  return duty>0?byte(constrain(duty,minimum,maximum)):0;
+}
+
 // Applied command only. There is no speed, airflow or fuel-flow feedback.
 struct MotorOutput {
   byte forwardPwm, reversePwm, rightEnable, leftEnable;

@@ -31,10 +31,12 @@ build_variant USB 0
 build_variant ILI9488 9488
 build_variant ST7796S 7796
 # Arduino Tone must claim Timer2 COMPA in all profiles. Timer0 overflow
-# must remain linked for millis()/micros().
+# must remain linked for millis()/micros(). Timer3 and Timer4 use PWM
+# compare outputs without interrupt handlers (ATmega2560 vectors 31–35, 41–45).
 for variant in USB ILI9488 ST7796S; do
   avr-nm "$build/$variant.elf" >"$build/$variant.symbols"
   awk '$2 == "T" && $3 == "__vector_13" {tone=1}
        $2 == "T" && $3 == "__vector_23" {clock=1}
-       END {exit !(tone && clock)}' "$build/$variant.symbols"
+       $2 == "T" && $3 ~ /^__vector_(3[1-5]|4[1-5])$/ {pwm_isr=1}
+       END {exit !(tone && clock && !pwm_isr)}' "$build/$variant.symbols"
 done

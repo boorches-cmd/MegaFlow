@@ -1,4 +1,4 @@
-// Mega 2560. RU8.6.1. Силовые команды выключены при включении контроллера.
+// Mega 2560. RU8.6.2. Силовые команды выключены при включении контроллера.
 #include <Arduino.h>
 #include <avr/wdt.h>
 #include "ResetCause.h"
@@ -20,7 +20,6 @@ const byte MAN=0,AUTO_VIEW=1,DEMO=2;
 byte mode=MAN,page=HOME,cursor=0,alarm=0;
 int edit=-1,manualF=0,manualP=0,fan=0,pump=0,goalF=0,goalP=0;
 int testA=18,testK=45;
-bool rampDone=false;
 enum class State : byte { SelfTest, Standby, WaitIR, Simulating, Fault };
 State state=State::SelfTest;
 bool running(){return state==State::WaitIR || state==State::Simulating;}
@@ -161,8 +160,7 @@ void startRun(uint32_t t){
   }
   state=waitIR?State::WaitIR:State::Simulating;
   watching=mode==AUTO_VIEW&&!waitIR;
-  rampDone=false;hasNote=false;began=fanAt=pumpAt=t;
-  if(mode==MAN&&manualP&&enabled[1])pump=60;
+  hasNote=false;began=fanAt=pumpAt=t;
   stats::record(diag::Start);
   diag::enqueue(diag::Start);
   buzzer::play(buzzer::Start,t);
@@ -197,7 +195,7 @@ bool selectRunMode(int next,uint32_t t,bool allowWithoutIr=false){
   }else{
     inheritedFan=inheritedPump=true;
     transferFan=fan;transferPump=pump;
-    autoHandoff=false;rampDone=true;fanAt=pumpAt=t;
+    autoHandoff=false;fanAt=pumpAt=t;
     keepTemperatureChecks=true;watching=false;
     stage=0;
   }
@@ -229,18 +227,10 @@ void advance(uint32_t t){
     fan=goalF=f;pump=goalP=p;
     return;
   }
-  goalF=manualFanGoal();goalP=manualPumpGoal();
-  if(!enabled[1])goalP=0;
-  if(!goalP){
-    pump=0;
-  }else if(!rampDone && t-began<=2000UL){
-    uint32_t u=t-began;
-    pump=(60UL*(2000-u)+goalP*u+1000)/2000;
-  }else if(t-pumpAt>=80){
-    rampDone=true;pumpAt=t;pump+=constrain(goalP-pump,-2,2);
-  }
-  if(!goalF)fan=0;
-  else if(t-fanAt>=80){fanAt=t;fan+=constrain(goalF-fan,-2,2);}
+  goalF=manualFanGoal();
+  goalP=enabled[1]?manualPumpGoal():0;
+  rampDuty(fan,goalF,fanAt,t);
+  rampDuty(pump,goalP,pumpAt,t);
 }
 // Apply the physical envelope only after calculating and checking conditions.
 void applyPowerOutputs(uint32_t now){
@@ -262,14 +252,11 @@ void applyPowerOutputs(uint32_t now){
     }
   }
   if((mode==AUTO_VIEW||keepTemperatureChecks)&&(!enabled[0]||!validA(now))){trip(4);return;}
-  // The simulated 60% startup value must not exceed the selected target
-  // on the real pump. Zero always means off, outside the working envelope.
-  int demand=mode==MAN?min(pump,manualPumpGoal()):pump;
-  // Keep the approved physical envelope in addition to the configured limits.
-  int appliedPump=enabled[1]&&demand>0?constrain(demand,max(10,pminPct),min(95,pmaxPct)):0;
+  constexpr int pumpSafeMin=10,pumpSafeMax=95;
+  byte appliedPump=enabled[1]?boundedDuty(pump,max(pumpSafeMin,pminPct),min(pumpSafeMax,pmaxPct)):0;
   if(!appliedPump)pumpOutput.apply(0);
-  fanOutput.apply(fan>0?byte(constrain(fan,fminPct,fmaxPct)):0);
-  if(appliedPump)pumpOutput.apply(byte(appliedPump));
+  fanOutput.apply(boundedDuty(fan,fminPct,fmaxPct));
+  if(appliedPump)pumpOutput.apply(appliedPump);
 }
 #include "Menu.h"
 #include "Telemetry.h"

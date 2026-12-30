@@ -5,8 +5,8 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 root = Path(__file__).resolve().parent.parent
-release = root / "release" / "ru8.6.1"
-archive = release / "MegaFlow_RU8.6.1.zip"
+release = root / "release" / "ru8.6.2"
+archive = release / "MegaFlow_RU8.6.2.zip"
 paths = {
     name: root / name
     for name in ("README.md", "AGENTS.md", "MegaFlow_MASTER_CONTEXT.md", "CHANGELOG.md", "TODO.md")
@@ -16,7 +16,7 @@ for directory in ("MegaFlowRU8", "docs", "tests"):
         if path.is_file() and "__pycache__" not in path.parts:
             paths[path.relative_to(root).as_posix()] = path
 for variant in ("USB", "ILI9488", "ST7796S"):
-    name = f"hex/MegaFlow_RU8.6.1_{variant}.hex"
+    name = f"hex/MegaFlow_RU8.6.2_{variant}.hex"
     paths[name] = release / name
 
 manifest = "".join(
