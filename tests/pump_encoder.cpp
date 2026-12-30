@@ -4,7 +4,7 @@
 void tick(uint32_t elapsed=1){
   clockMs+=elapsed;
   lastK=clockMs;kRead=true;coolant4=180;
-  protection(clockMs);controls(clockMs);advance(clockMs);applyPowerOutputs(clockMs);render(clockMs);
+  protection(clockMs);controls(clockMs);controlPower(clockMs);render(clockMs);
 }
 void detent(byte a,byte b){
   pin[a]=LOW;tick();pin[b]=LOW;tick();pin[a]=HIGH;tick();pin[b]=HIGH;tick();

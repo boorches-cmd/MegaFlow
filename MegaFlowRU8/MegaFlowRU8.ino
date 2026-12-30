@@ -1,4 +1,4 @@
-// Mega 2560. RU8.6.2. Силовые команды выключены при включении контроллера.
+// Mega 2560. RU8.6.3. Силовые команды выключены при включении контроллера.
 #include <Arduino.h>
 #include <avr/wdt.h>
 #include "ResetCause.h"
@@ -10,6 +10,7 @@ int nightMode=0;
 #include "Buzzer.h"
 int airTrim=0,waterTrim=0,animations=1;
 int airTarget=22,waterTarget=60,cutoff=100,polarity=-1;
+constexpr int pumpSafeMin=10,pumpSafeMax=95;
 int fminPct=10,fmaxPct=90,pminPct=10,pmaxPct=90;
 #include "Stages.h"
 bool enabled[2]={true,true};
@@ -87,24 +88,23 @@ void trip(byte why){
   applyValveRelay();
   stopRun();home();
   buzzer::clear();buzzer::play(buzzer::Fault,millis());
-  resetReady=resetting=false;
+  resetReady=!stopPressed();resetting=false;
+}
+byte waterFault(uint32_t now){
+  if(!enabled[1]||!cutoff)return 0;
+  if(!validK(now))return 1;
+  return cutoffWater()>=4*cutoff?2:0;
 }
 bool startupReady(uint32_t now){
   if(config::blocked())return false;
   if(mode==DEMO)return cutoff>waterTarget;
   if(mode==AUTO_VIEW&&(!autoSensorsEnabled()||!validA(now)||cutoff<=waterTarget||
                       (irControl&&!flameConfigured())))return false;
-  return !enabled[1]||(cutoff&&validK(now)&&cutoffWater()<4*cutoff);
+  return !enabled[1]||(cutoff&&!waterFault(now));
 }
 void protection(uint32_t t){
   checkFlame(t);
   if(state==State::SelfTest&&startupReady(t))state=State::Standby;
-  if(running() && mode!=DEMO){
-    if(enabled[1] && cutoff && !validK(t))trip(1);
-    else if(enabled[1] && cutoff && cutoffWater()>=4*cutoff)trip(2);
-    else if(mode==AUTO_VIEW && watching && irControl && !autoFlameProved(t))trip(3);
-    else if((mode==AUTO_VIEW||keepTemperatureChecks)&&(!validA(t)||!validK(t)))trip(4);
-  }
   if(!alarm)return;
   if(!stopPressed()){resetReady=true;resetting=false;return;}
   if(!resetReady)return;
@@ -144,8 +144,7 @@ void startRun(uint32_t t){
   bool waitIR=false;
   if(mode==MAN){
     if(enabled[1] && !cutoff){info(UI("ЗАДАЙТЕ ОТСЕЧКУ"));return;}
-    if(enabled[1] && !validK(t)){trip(1);return;}
-    if(enabled[1] && cutoffWater()>=4*cutoff){trip(2);return;}
+    if(byte fault=waterFault(t)){trip(fault);return;}
   }else{
     if(!cutoff||cutoff<=waterTarget){info(UI("ПРОВЕРЬТЕ ОТСЕЧКУ"));return;}
     if(mode==AUTO_VIEW&&irControl&&!flameConfigured()){info(UI("НАСТРОЙТЕ ВХОД ИК"));return;}
@@ -153,7 +152,9 @@ void startRun(uint32_t t){
       info(UI("ПРОВЕРЬТЕ ДАТЧИКИ"));return;
     }
     int k=mode==DEMO?testK*4:waterValue();
-    if((mode==DEMO?k:cutoffWater())>=4*cutoff){trip(mode==DEMO?5:2);return;}
+    if(mode==DEMO){
+      if(k>=4*cutoff){trip(5);return;}
+    }else if(byte fault=waterFault(t)){trip(fault);return;}
     if(mode==AUTO_VIEW&&!irControl&&!autoWithoutIrConfirmed)return;
     waitIR=mode==AUTO_VIEW&&irControl&&!autoFlameProved(t);
     if(!waitIR)calculate(t,mode==DEMO?testA*10:airValue(),k,true);
@@ -204,59 +205,81 @@ bool selectRunMode(int next,uint32_t t,bool allowWithoutIr=false){
   diag::enqueue(diag::Mode);
   return true;
 }
+// Evaluate current faults once per active cycle, immediately before regulation.
+bool checkRunProtection(uint32_t now){
+  if(stopPressed()&&running()){stopRun();home();return false;}
+  if(!running())return false;
+  if(mode==DEMO){
+    if(testK>=cutoff){trip(5);return false;}
+    return true;
+  }
+
+  byte why=waterFault(now);
+  bool automatic=mode==AUTO_VIEW;
+  bool flame=automatic&&autoFlameProved(now);
+  if(!why&&automatic&&watching&&irControl&&!flame)why=3;
+  if(!why&&(automatic||keepTemperatureChecks)&&(!validA(now)||!validK(now)))why=4;
+  if(why){trip(why);return false;}
+
+  if((enabled[1]&&!cutoff)||
+     (automatic&&(!autoSensorsEnabled()||cutoff<=waterTarget||
+                 (irControl?!flameConfigured():!autoWithoutIrConfirmed)))){
+    stopRun();return false;
+  }
+  if(keepTemperatureChecks&&!enabled[0]){trip(4);return false;}
+  return !waiting()||flame;
+}
+
 void advance(uint32_t t){
-  if(!running())return;
-  if(mode!=MAN){
-    if(mode==AUTO_VIEW&&irControl&&!flameConfigured()){info(UI("НАСТРОЙТЕ ВХОД ИК"));return;}
+  if(mode==MAN){
+    goalF=manualFanGoal();
+    goalP=manualPumpGoal();
+  }else{
     int k=mode==DEMO?testK*4:waterValue();
-    if(k>=cutoff*4){trip(mode==DEMO?5:2);return;}
     if(waiting()){
-      if(!autoFlameProved(t))return;
       state=State::Simulating;watching=true;
+      fanAt=pumpAt=t;
       calculate(t,airValue(),k,true);
     }
     calculate(t,mode==DEMO?testA*10:airValue(),k,false);
-    int f=level(fminPct,fmaxPct,stage),p=level(pminPct,pmaxPct,stage);
+    goalF=level(fminPct,fmaxPct,stage);
+    goalP=level(pminPct,pmaxPct,stage);
     if(autoHandoff){
-      if(stage==1 && (atTarget||limited)){
-        transferFan=min(transferFan,f);
-        transferPump=min(transferPump,p);
+      if(stage==1&&(atTarget||limited)){
+        transferFan=min(transferFan,goalF);
+        transferPump=min(transferPump,goalP);
       }
-      f=transferFan;p=transferPump;
+      goalF=transferFan;goalP=transferPump;
     }
-    fan=goalF=f;pump=goalP=p;
-    return;
+    if(mode==DEMO){fan=goalF;pump=goalP;return;}
   }
-  goalF=manualFanGoal();
-  goalP=enabled[1]?manualPumpGoal():0;
-  rampDuty(fan,goalF,fanAt,t);
-  rampDuty(pump,goalP,pumpAt,t);
+
+  // Pair transitions favor available air: reduce fuel before reducing air,
+  // and establish the new air command before increasing fuel.
+  int permittedPump=enabled[1]?goalP:0;
+  bool urgentReduction=mode==AUTO_VIEW&&(limited||atTarget);
+  bool pumpRising=pump<permittedPump;
+  bool fanTurningOff=!goalF&&fan>0;
+  if(!pumpRising)rampDuty(pump,permittedPump,pumpAt,t,urgentReduction||fanTurningOff);
+  if(!goalF||fan<=goalF||pump<=permittedPump)rampDuty(fan,goalF,fanAt,t,urgentReduction);
+  if(pumpRising&&fan>=goalF)rampDuty(pump,permittedPump,pumpAt,t);
 }
-// Apply the physical envelope only after calculating and checking conditions.
-void applyPowerOutputs(uint32_t now){
+
+void applyPowerOutputs(){
+  // STOP can arrive between the protection check and the GPIO write.
   if(stopPressed()&&running()){stopRun();home();return;}
-  if(alarm||state!=State::Simulating||(mode!=MAN&&mode!=AUTO_VIEW)){
-    disableOutputs();return;
+  if(alarm||state!=State::Simulating||mode==DEMO){disableOutputs();return;}
+  byte appliedFan=boundedDuty(fan,fminPct,fmaxPct);
+  byte appliedPump=boundedDuty(pump,pminPct,pmaxPct);
+  if(appliedPump<pumpOutput.percent){
+    pumpOutput.apply(appliedPump);fanOutput.apply(appliedFan);
+  }else{
+    fanOutput.apply(appliedFan);pumpOutput.apply(appliedPump);
   }
-  if(enabled[1]){
-    if(!cutoff){stopRun();return;}
-    if(!validK(now)){trip(1);return;}
-    if(cutoffWater()>=4*cutoff){trip(2);return;}
-  }
-  if(mode==AUTO_VIEW){
-    if(!autoSensorsEnabled()||cutoff<=waterTarget){stopRun();return;}
-    if(!autoFlameProved(now)){
-      if(irControl)trip(3);
-      else stopRun();
-      return;
-    }
-  }
-  if((mode==AUTO_VIEW||keepTemperatureChecks)&&(!enabled[0]||!validA(now))){trip(4);return;}
-  constexpr int pumpSafeMin=10,pumpSafeMax=95;
-  byte appliedPump=enabled[1]?boundedDuty(pump,max(pumpSafeMin,pminPct),min(pumpSafeMax,pmaxPct)):0;
-  if(!appliedPump)pumpOutput.apply(0);
-  fanOutput.apply(boundedDuty(fan,fminPct,fmaxPct));
-  if(appliedPump)pumpOutput.apply(appliedPump);
+}
+void controlPower(uint32_t now){
+  if(checkRunProtection(now))advance(now);
+  applyPowerOutputs();
 }
 #include "Menu.h"
 #include "Telemetry.h"
@@ -291,9 +314,7 @@ void loop(){
   sampleFlame(millis());uint32_t t=millis();
   stats::tally(t);
   protection(t);controls(t);
-  // Recheck after UI processing before advancing the request.
-  if(stopPressed()&&running()){stopRun();home();editing=false;}
-  advance(t);applyPowerOutputs(millis());stats::sampleState();
+  controlPower(millis());stats::sampleState();
   history::service(t);
   if(config::ready())config::service(t);
   diag::service(t);

@@ -3,7 +3,7 @@
 void tick(uint32_t elapsed){
   clockMs+=elapsed;
   lastK=lastAir=clockMs;kRead=true;
-  protection(clockMs);controls(clockMs);advance(clockMs);
+  protection(clockMs);controls(clockMs);if(checkRunProtection(clockMs))advance(clockMs);
 }
 void checkOutputs(){
   for(byte p:outs)assert(pin[p]==LOW&&direction[p]==OUTPUT&&lowBeforeOutput[p]);

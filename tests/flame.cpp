@@ -5,7 +5,7 @@ void cycle(uint32_t elapsed=1,bool sampleADC=true){
   clockMs+=elapsed;
   air10=180;coolant4=180;lastK=lastAir=clockMs;kRead=true;
   if(sampleADC)sampleFlame(clockMs);
-  protection(clockMs);controls(clockMs);advance(clockMs);applyPowerOutputs(clockMs);
+  protection(clockMs);controls(clockMs);controlPower(clockMs);
 
 }
 void tick(int n){while(n--)cycle();}
@@ -25,7 +25,8 @@ void analogControl(bool below){
   adcValue=background;tick(10);assert(!analogSignal&&!proved);
   adcValue=bright;tick(30);assert(analogSignal&&light&&!proved);
   onTime(litAt+499);assert(!proved&&waiting()&&!pumpOutput.percent);
-  cycle();assert(proved&&!waiting()&&running()&&pumpOutput.percent);
+  cycle();assert(proved&&!waiting()&&running()&&!pumpOutput.percent);
+  tick(3700);assert(pumpOutput.percent);
   adcValue=500;
   onTime(irSampleAt+irSamplePeriod);
   assert(!proved&&alarm==3&&!running()&&!pumpOutput.percent&&pin[39]==HIGH);
@@ -52,7 +53,7 @@ int main(){
   irControl=true;analogFlameInput=true;mode=AUTO_VIEW;
   adcValue=400;tick(50);adcValue=600;tick(550);
   assert(proved);
-  startRun(clockMs);cycle();assert(running()&&pumpOutput.percent);
+  startRun(clockMs);tick(3700);assert(running()&&pumpOutput.percent);
   cycle(irMaxAge,false);assert(alarm==3&&!running()&&(diag::fault.detail&diag::analogFaultStale));
 
   EEPROM=MockEEPROM{};setup();clockMs=0;
@@ -62,7 +63,8 @@ int main(){
   click(43);assert(modeDialog&&mode==MAN);click(38);assert(!modeDialog&&mode==MAN);
   click(43);assert(!autoWithoutIrConfirmed);click(42);
   assert(mode==AUTO_VIEW&&autoWithoutIrConfirmed&&!running());
-  click(30);assert(running()&&!waiting()&&pumpOutput.percent);
+  click(30);assert(running()&&!waiting());
+  tick(3700);assert(pumpOutput.percent);
   adcValue=380;tick(40);assert(irRaw==380&&!analogSignal&&running()&&!alarm);
   click(43);click(42);assert(mode==MAN&&running()&&!autoWithoutIrConfirmed);
   click(43);click(42);assert(mode==AUTO_VIEW&&running()&&autoWithoutIrConfirmed);

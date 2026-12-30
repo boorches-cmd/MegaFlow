@@ -3,7 +3,7 @@
 void tick(uint32_t elapsed){
   clockMs+=elapsed;
   lastK=lastAir=clockMs;
-  protection(clockMs);controls(clockMs);render(clockMs);
+  protection(clockMs);controls(clockMs);if(checkRunProtection(clockMs))advance(clockMs);render(clockMs);
 }
 void click(int p){
   pin[p]=0;tick(1);tick(30);pin[p]=1;tick(1);tick(30);

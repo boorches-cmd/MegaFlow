@@ -13,7 +13,7 @@ const char flameLabels[][labelWidth] PROGMEM={"ПОРОГ ИК","ПОЛЯРНО�
 const char screenLabels[][labelWidth] PROGMEM={"НОЧНОЙ РЕЖИМ","АНИМАЦИИ"};
 const char soundLabels[][labelWidth] PROGMEM={"ЗУММЕР","ЗВУК КНОПОК","ПРОВЕРИТЬ ЗВУК"};
 const char serviceLabels[][labelWidth] PROGMEM={"МОДЕЛЬ ВКЛ / ВЫКЛ","ДАТЧИКИ","ПРОВЕРИТЬ ЗВУК"};
-const char systemLabels[][labelWidth] PROGMEM={"ВЕРСИЯ РУ8.6.2","ЗАВОДСКОЙ СБРОС"};
+const char systemLabels[][labelWidth] PROGMEM={"ВЕРСИЯ РУ8.6.3","ЗАВОДСКОЙ СБРОС"};
 int* const temperatureSettings[] PROGMEM={&airTarget,&waterTarget,&airTrim,&waterTrim};
 int* const regSettings[] PROGMEM={&priorityWater,&airBand,&waterBand,&intervalSec};
 int* const limitSettings[] PROGMEM={&fminPct,&fmaxPct,&pminPct,&pmaxPct};
@@ -71,9 +71,11 @@ void changeEdit(int d){
     case PROTECT:hi=cursor==0?120:1;break;
     case FLAME:hi=cursor==0?1023:cursor==2?63:1;break;
     case LIMITS:
-      step=POWER_STEP;hi=100;
-      if(cursor%2)lo=settingAt(limitSettings,cursor-1)+MIN_SPAN;
-      else hi=settingAt(limitSettings,cursor+1)-MIN_SPAN;
+      step=POWER_STEP;
+      lo=cursor>=2?pumpSafeMin:0;
+      hi=cursor>=2?pumpSafeMax:100;
+      if(cursor%2)lo=min(hi,settingAt(limitSettings,cursor-1)+MIN_SPAN);
+      else hi=max(lo,settingAt(limitSettings,cursor+1)-MIN_SPAN);
       break;
     case SOUND:if(cursor==0)hi=2;break;
   }
@@ -101,10 +103,7 @@ void saveEdit(){
       break;
     case SENS:
       enabled[cursor]=edit;
-      if(!edit){
-        selectRunMode(MAN,millis());
-        if(cursor==1)manualP=0;
-      }
+      if(!edit)selectRunMode(MAN,millis());
       resetFlame();
       break;
     case LIMITS:settingAt(limitSettings,cursor)=edit;break;
@@ -136,6 +135,11 @@ bool pageAction(uint32_t t){
 }
 void askMode(int next,uint32_t now){
   edit=next;modeDialog=true;modeAskedAt=now;hasNote=false;
+}
+void adjustManual(int delta,int& target,bool& inherited,int transfer){
+  if(!delta)return;
+  if(inherited){target=(transfer+POWER_STEP/2)/POWER_STEP*POWER_STEP;inherited=false;}
+  target=constrain(target+POWER_STEP*delta,0,100);
 }
 void controls(uint32_t t){
   int a=rotation(26,27,0),b=rotation(28,32,1);
@@ -178,11 +182,8 @@ void controls(uint32_t t){
       return;
     }
     if(mode==MAN){
-      if(a&&inheritedFan){manualF=(transferFan+2)/5*5;inheritedFan=false;}
-      if(b&&inheritedPump){manualP=(transferPump+2)/5*5;inheritedPump=false;}
-      manualF=constrain(manualF+POWER_STEP*a,0,100);
-      if(!enabled[1]){manualP=0;if(b)info(UI("НАСОС ЗАБЛОКИРОВАН"));}
-      else manualP=constrain(manualP+POWER_STEP*b,0,100);
+      adjustManual(a,manualF,inheritedFan,transferFan);
+      adjustManual(b,manualP,inheritedPump,transferPump);
     }else if(mode==AUTO_VIEW){
       if(a)airTarget=constrain(airTarget+a,1,50);
       if(b&&(!running()||cutoff>1))waterTarget=constrain(waterTarget+b,1,running()?cutoff-1:119);

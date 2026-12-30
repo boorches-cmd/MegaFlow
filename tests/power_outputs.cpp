@@ -11,8 +11,7 @@ void step(uint32_t elapsed=1){
   air10=190;kRead=true;
   protection(clockMs);
   controls(clockMs);
-  advance(clockMs);
-  applyPowerOutputs(clockMs);
+  controlPower(clockMs);
 
   assert(pin[39]==(valveCloseRequested()?HIGH:LOW)&&pin[6]==LOW&&pin[8]==LOW);
 }
@@ -27,34 +26,61 @@ void sharedRamp(){
   clockMs=UINT32_MAX-150;
   cutoff=80;coolant4=180;
   manualF=manualP=45;
-  fminPct=pminPct=0;fmaxPct=pmaxPct=100;
+  fminPct=0;fmaxPct=100;pminPct=10;pmaxPct=95;
   step(40);startRun(clockMs);
   assert(running()&&!fan&&!pump);
   step(79);released();
   for(int expected=2;expected<=44;expected+=2){
     step(1);
-    assert(fan==expected&&pump==expected&&fanOutput.percent==expected);
-    assert(pumpOutput.percent==max(10,expected));
+    assert(fan==expected&&!pump&&shownFan()==expected);
     step(79);
-    assert(fan==expected&&pump==expected);
+    assert(fan==expected&&!pump);
   }
-  step(1);assert(fan==45&&pump==45);
+  step(1);assert(fan==45&&pump==2);
+  for(int expected=4;expected<=44;expected+=2){
+    step(79);assert(pump==expected-2);
+    step(1);assert(fan==45&&pump==expected&&shownPump()==max(10,expected));
+  }
+  step(80);assert(fan==45&&pump==45);
   manualF=manualP=40;
   step(79);assert(fan==45&&pump==45);
-  step(1);assert(fan==43&&pump==43&&shownFan()==43&&shownPump()==43);
-  step(80);assert(fan==41&&pump==41);
-  step(80);assert(fan==40&&pump==40);
+  step(1);assert(fan==45&&pump==43);
+  step(80);assert(fan==45&&pump==41);
+  step(80);assert(fan==43&&pump==40);
+  manualF=42;step(80);assert(fan==42&&pump==40);
   manualF=manualP=0;step();released();
   assert(running());
   manualF=manualP=100;
-  for(int i=0;i<50;i++)step(80);
+  for(int i=0;i<100;i++)step(80);
   assert(shownFan()==100&&shownPump()==95);
   assert(pin[5]==255&&pin[7]==242);
   pin[31]=LOW;step();assert(!running());released();
   pin[31]=HIGH;
 }
+void autoRamp(){
+  setup();
+  cutoff=80;coolant4=180;mode=AUTO_VIEW;
+  irControl=false;autoWithoutIrConfirmed=true;
+  fminPct=20;fmaxPct=45;pminPct=15;pmaxPct=60;
+  step(40);startRun(clockMs);step(79);
+  assert(stage==6&&goalF==45&&goalP==60&&!fan&&!pump);
+  step(1);assert(fan==2&&!pump&&shownFan()==20);
+  for(int i=0;i<22;i++)step(80);
+  assert(fan==45&&pump==2&&shownPump()==15);
+  step(80);assert(pump==4);
+  for(int i=0;i<28;i++)step(80);
+  assert(shownFan()==45&&shownPump()==60);
+  // A normal stage decision ramps down; the temperature limit does not wait.
+  warming=false;changeAt=clockMs-5000;
+  step(1);assert(stage==5&&pump==60&&fan==45);
+  step(79);assert(pump==58&&fan==45);
+  coolant4=4*waterTarget;step(1);
+  assert(limited&&stage==4&&pump==goalP&&fan==goalF&&shownPump()<58);
+  coolant4=4*cutoff;step(1);assert(alarm==2&&!running());released();
+}
 int main(){
   sharedRamp();
+  autoRamp();
   setup();released();
   cutoff=80;coolant4=180;waterTarget=60;
   irControl=false;polarity=-1;
@@ -72,26 +98,26 @@ int main(){
   manualF=100;
   step(3000);
   manualP=100;
-  for(int i=0;i<54;i++)step(80);
+  for(int i=0;i<100;i++)step(80);
   assert(pumpOutput.percent==80&&pin[7]==204&&fanOutput.percent==45);
   step(61000);assert(running()&&pumpOutput.percent==80);
   manualP=0;step();
   assert(!pumpOutput.percent&&pin[7]==LOW&&pin[24]==LOW&&pin[25]==LOW);
 
   pin[31]=LOW;
-  applyPowerOutputs(clockMs); // STOP arriving after the UI read.
+  applyPowerOutputs(); // STOP arriving after the UI read.
   assert(!running());released();
   pin[31]=HIGH;step();step(30);
 
-  manualP=35;click(30);step(80);assert(pumpOutput.percent>0);
+  manualP=35;click(30);for(int i=0;i<50;i++)step(80);assert(pumpOutput.percent>0);
   coolant4=320;step();assert(alarm==2&&!running());released();
   coolant4=180;step();
   pin[31]=LOW;step();step(2000);pin[31]=HIGH;step();step(30);
   assert(!alarm&&!running());released();
 
-  manualP=35;click(30);step(80);assert(running()&&pumpOutput.percent>0);
+  manualP=35;click(30);for(int i=0;i<50;i++)step(80);assert(running()&&pumpOutput.percent>0);
   kRead=false;
-  applyPowerOutputs(clockMs);assert(alarm==1&&!running());released();
+  controlPower(clockMs);assert(alarm==1&&!running());released();
   setup();assert(!alarm&&state==State::SelfTest&&!running());released();
   coolant4=180;step();
   pin[31]=LOW;step();step(2000);pin[31]=HIGH;step();step(30);
@@ -103,7 +129,9 @@ int main(){
   mode=AUTO_VIEW;step();click(30);
   assert(waiting());released();
   irLevel=0;step();step(500);
-  assert(running()&&!waiting()&&pumpOutput.percent>0);
+  assert(running()&&!waiting()&&!pumpOutput.percent);
+  for(int i=0;i<95;i++)step(80);
+  assert(pumpOutput.percent>0);
   // A real AUTO command is already active, so this detects missing shutdown.
   irLevel=1;step();assert(alarm==3&&!running());released();
 
@@ -112,7 +140,9 @@ int main(){
   mode=AUTO_VIEW;cutoff=80;irControl=false;polarity=-1;
   fminPct=20;fmaxPct=45;pminPct=15;pmaxPct=60;
   click(30);assert(modeDialog&&!running());click(42);assert(!running());
-  click(30);assert(running()&&!waiting()&&fanOutput.percent==45&&pumpOutput.percent==60);
+  click(30);assert(running()&&!waiting());
+  for(int i=0;i<60;i++)step(80);
+  assert(fanOutput.percent==45&&pumpOutput.percent==60);
   unsigned writes=EEPROM.writes;
   for(int i=0;i<60;i++){diag::enqueue(diag::Mode);stats::tally(clockMs);diag::service(clockMs);step(1000);}
   stats::reset();diag::clearJournal();

@@ -9,7 +9,7 @@ void poll(uint32_t elapsed){
   clockMs+=elapsed;
   lastK=lastAir=clockMs;
   kRead=true;
-  protection(clockMs);controls(clockMs);advance(clockMs);applyPowerOutputs(clockMs);
+  protection(clockMs);controls(clockMs);controlPower(clockMs);
 }
 void reboot(){
 

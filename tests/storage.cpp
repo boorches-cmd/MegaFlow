@@ -129,5 +129,23 @@ int main(){
   assert(!irControl&&!autoWithoutIrConfirmed&&mode==AUTO_VIEW&&!blocked());
   EEPROM.bytes[slotStart+sizeof(Record)+5]^=1;
   setup();assert(active==0&&mode==AUTO_VIEW&&!irControl&&!autoWithoutIrConfirmed&&!analogFlameInput);
+  EEPROM=MockEEPROM{};
+  Record old={committed,formatVersion,13,defaults,0};
+  old.values.pLo=0;old.values.pHi=25;old.crc=checksum(old);
+  memcpy(EEPROM.bytes+slotStart,&old,sizeof old);
+  setup();
+  assert(!blocked()&&pminPct==10&&pmaxPct==25&&!EEPROM.writes);
+  enabled[1]=false;manualP=40;
+  service(clockMs);service(clockMs+30000);finishWrite(clockMs+30000);
+  setup();
+  assert(!blocked()&&!enabled[1]&&manualP==40&&pminPct==10&&pmaxPct==25);
+
+  EEPROM=MockEEPROM{};
+  old.values.pLo=75;old.values.pHi=100;old.crc=checksum(old);
+  memcpy(EEPROM.bytes+slotStart,&old,sizeof old);
+  setup();
+  assert(!blocked()&&pminPct==75&&pmaxPct==95&&!EEPROM.writes);
+  page=LIMITS;cursor=3;edit=pmaxPct;changeEdit(1);assert(edit==95);
+  cursor=2;edit=pminPct;changeEdit(-1);assert(edit==70);
   puts("RU7 EEPROM regression OK");
 }

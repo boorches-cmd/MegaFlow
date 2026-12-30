@@ -1,6 +1,6 @@
 #include "Board.h"
 void tick(int n){
- while(n--){uint32_t t=clockMs++;lastK=lastAir=t;kRead=true;protection(t);controls(t);advance(t);config::service(t);render(t);
+ while(n--){uint32_t t=clockMs++;lastK=lastAir=t;kRead=true;protection(t);controls(t);if(checkRunProtection(t))advance(t);config::service(t);render(t);
  for(byte p:outs)assert(!pin[p]);
  assert((state==State::Fault)==bool(alarm));
  if(!running() || waiting())assert(!pump&&!fan&&!stage);
@@ -15,12 +15,12 @@ int main(){
  config::load();
  clockMs=0xffffff00UL;air10=180;coolant4=180;irLevel=1;tick(300);
  cutoff=80;polarity=0;enabled[1]=false;
- turn(26,27);turn(28,32);click(30);tick(300);assert(fan==5&&!pump);click(31);
+ turn(26,27);turn(28,32);click(30);tick(300);assert(fan==5&&!pump&&manualP==5);click(31);
  enabled[1]=true;
  // Manual estimates do not depend on IR polarity, enablement, or signal.
  const int configuredPolarity=polarity;polarity=-1;irControl=false;
  tick(100);turn(28,32);click(30);tick(2200);
- assert(running()&&pump==5&&!watching);
+ assert(running()&&pump==10&&!watching);
  assert(config::valid(config::capture()));
  assert(!selectRunMode(AUTO_VIEW,clockMs)&&mode==MAN);
  click(31);
@@ -62,6 +62,6 @@ int main(){
  tick(50);pin[31]=0;tick(2000);assert(alarm==5);
  tick(40);assert(!alarm&&state==State::Standby&&testK==cutoff);
  pin[31]=1;tick(100);
- mode=MAN;click(30);kRead=false;protection(clockMs);assert(alarm==1&&!running());
+ mode=MAN;click(30);kRead=false;checkRunProtection(clockMs);assert(alarm==1&&!running());
  puts("RU7 supervisory regression OK");
 }

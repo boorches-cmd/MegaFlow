@@ -5,7 +5,7 @@ void cycle(){
   kRead=true;
   protection(clockMs);
   controls(clockMs);
-  advance(clockMs);
+  if(checkRunProtection(clockMs))advance(clockMs);
 
   config::service(clockMs);
   for(byte p:outs)assert(!pin[p]);
@@ -78,7 +78,7 @@ void transfers(){
   priorityWater=0;irLevel=1;
   coolant4=180;tick(50);pin[31]=0;tick(2001);pin[31]=1;tick(50);
   assert(!alarm);irLevel=0;tick(510);click(30);assert(running());
-  kRead=false;protection(clockMs);assert(alarm==1&&!fan&&!pump);
+  kRead=false;checkRunProtection(clockMs);assert(alarm==1&&!fan&&!pump);
 }
 int main(){
   setup();tick(80);

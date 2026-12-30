@@ -51,16 +51,25 @@ void apply(const Values& v){
   buzzer::buzzerType=v.sound&3;buzzer::keySound=(v.sound>>2)&1;
 }
 bool percent(byte x){return x<=100 && x%POWER_STEP==0;}
+bool safePumpLimits(const Values& v){
+  return v.pLo>=pumpSafeMin&&v.pHi<=pumpSafeMax;
+}
+void normalizePumpLimits(Values& v){
+  v.pLo=max(int(v.pLo),pumpSafeMin);
+  v.pHi=min(int(v.pHi),pumpSafeMax);
+}
 bool valid(const Values& v){
   return v.airOffset<=20 && v.waterOffset<=20 && (v.sound&3)!=3 && v.waterFirst<=1 && v.airH>=1 && v.airH<=v.air &&
     v.waterH>=1 && v.waterH<=v.water && v.seconds>=1 &&
     v.air>=1 && v.air<=50 && v.water>=1 && v.water<=119 &&
     v.limit<=120 && (v.irCode&3)<=2 && v.irCode<32 && !(v.sensors&8) && v.selected<=DEMO &&
     (v.selected!=AUTO_VIEW || (v.sensors&3)==3) &&
-    (!v.manualOil || (v.sensors&2)!=0) &&
     percent(v.manualAir) && percent(v.manualOil) &&
     percent(v.fLo) && percent(v.fHi) && v.fHi-v.fLo>=MIN_SPAN &&
-    percent(v.pLo) && percent(v.pHi) && v.pHi-v.pLo>=MIN_SPAN;
+    percent(v.pLo) && percent(v.pHi) &&
+    (v.pHi-v.pLo>=MIN_SPAN ||
+     (safePumpLimits(v)&&v.pHi-v.pLo>=MIN_SPAN-pumpSafeMin&&
+      (v.pLo==pumpSafeMin||v.pHi==pumpSafeMax)));
 }
 bool legacyValuesValid(const Values& v){
   return v.screen<=3&&v.sound<=6&&v.irCode<=2&&v.sensors<=15&&
@@ -142,7 +151,9 @@ template<class T> bool migrate(int addr,byte version){
   Values va,vb;
   bool first=readPrevious(addr,version,a,va),second=readPrevious(addr+sizeof a,version,b,vb);
   if(!first&&!second)return false;
-  saved=observed=second&&(!first||int32_t(b.sequence-a.sequence)>0)?vb:va;
+  saved=second&&(!first||int32_t(b.sequence-a.sequence)>0)?vb:va;
+  normalizePumpLimits(saved);
+  observed=saved;
   apply(saved);
   return true;
 }
@@ -153,6 +164,7 @@ void load(){
   const Record& newest=active==1?b:a;
   saved=active<0?defaults:newest.values;
   if(active>=0&&newest.version==3)upgradeFlame(saved);
+  normalizePumpLimits(saved);
   observed=saved;
   sequence=active<0?0:newest.sequence;
   dirty=failed=recovery=factoryPending=false; step=0;
@@ -186,7 +198,7 @@ void service(uint32_t now){
   // One byte per pass. Invalidate the older slot before writing the body.
   if(!step){
     if(failed||(!factoryPending&&(!dirty||now-changedAt<30000UL)))return;
-    if(!valid(current)){failed=recovery=true;info(UI("ПАМЯТЬ / НАСТРОЙКИ"));return;}
+    if(!valid(current)||!safePumpLimits(current)){failed=recovery=true;info(UI("ПАМЯТЬ / НАСТРОЙКИ"));return;}
     pending={committed,formatVersion,sequence+1,current,0};
     pending.crc=checksum(pending);
     EEPROM.update(base,0);

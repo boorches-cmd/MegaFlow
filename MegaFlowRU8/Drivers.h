@@ -14,8 +14,8 @@ int rotation(byte clk, byte dt, byte index){
   return 0;
 }
 
-void rampDuty(int& duty,int target,uint32_t& lastStep,uint32_t now){
-  if(!target){duty=0;return;}
+void rampDuty(int& duty,int target,uint32_t& lastStep,uint32_t now,bool urgentReduction=false){
+  if(!target||(urgentReduction&&target<duty)){duty=target;return;}
   if(now-lastStep>=80UL){
     lastStep=now;
     duty+=constrain(target-duty,-2,2);
